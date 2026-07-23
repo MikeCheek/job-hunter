@@ -1,36 +1,139 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Job Hunter
 
-## Getting Started
+A self-hosted job search and application assistant: search LinkedIn/Indeed (or describe what you want in plain English), automatically fetch full job descriptions and AI-score them against your profile, generate tailored CVs and cover letters as compiled PDFs, and track everything from first application through offer.
 
-First, run the development server:
+Built with Next.js, PostgreSQL, and your choice of AI provider (OpenRouter or a local Ollama model) — all data stays in your own database.
+
+## Features
+
+### Job search & research
+
+- **Prompt-based search** — describe the role you want in plain language ("Senior backend engineer, Python or Go, remote-friendly, fintech or healthtech") and it's parsed into structured search parameters automatically. A manual keyword/location mode is also available.
+- Searches LinkedIn and Indeed; results are deduplicated across sources and re-searches.
+- **Runs as a real background task**, not tied to your browser tab — closing the tab or navigating away doesn't stop it. Progress is polled and resumable from any page; a task interrupted by a server restart is detected and marked failed rather than staying stuck forever.
+- Cancellable mid-run.
+- **Save searches** to re-run later with one click.
+- Optional automatic post-search pipeline (toggle per search): fetch the full job description (search results only ever contain a short snippet) and run AI match analysis against your profile.
+- Non-English postings are automatically translated, with the original preserved and a toggle to view it.
+
+### AI-powered analysis
+
+- Match scoring against your profile (skills, experience, education) with a plain-language summary, skill gaps, and a recommendation tier.
+- Structured extraction of salary range, seniority level, job type, and remote status from raw job postings.
+- Works with **OpenRouter** (cloud, free-tier models available) or **Ollama** (fully local/private) — configurable per-deployment via environment variables, with the model list for OpenRouter fetched live so it never goes stale.
+
+### CV & cover letter generation
+
+- LaTeX-based generation, compiled server-side to a real PDF (not an HTML-to-PDF approximation).
+- Tailored per job: the AI is given the specific posting and instructed to draw genuine, specific connections to your background rather than reformatting your profile as-is.
+- **Configurable content rules** (Settings → CV & Cover Letter Rules) — e.g. "max 1 page," "at most 3 projects," "skills most relevant to the role first" — enforced as explicit instructions on every generation, editable to your preference.
+- Multiple templates; edit the generated LaTeX directly and re-download.
+- Reachable directly from a job listing ("Build CV for this job") — takes you to the builder with that job pre-selected rather than generating blind.
+
+### Profile & sync
+
+- Manual profile editing, or import an existing CV (PDF, including scanned/image-based via OCR) and have it parsed automatically.
+- **GitHub sync** — repos, languages (as skills), and README content (stored for the AI to draw on later), with token-based auth so your username doesn't need to be typed in.
+- **Kaggle sync** — notebooks, datasets, and competitions (API-based when credentials are configured, best-effort page scraping otherwise).
+- **LinkedIn** — a reliable path (import your official LinkedIn data export CSVs) and a best-effort direct-URL sync, which is honest about its real limitation: LinkedIn requires a logged-in session for full profile pages, so this frequently returns little or nothing.
+- Every sync goes through a review step — nothing is saved until you pick what to import.
+- **Duplicate detection**: an explicit "Check Similarities" pass across your projects/experience, plus automatic merge suggestions during import, so syncing from multiple sources doesn't create duplicate entries.
+- **Project grouping** — mark several entries as parts of the same overall project.
+- Profile completion percentage shown in the top bar and on the Profile page, distinguishing fields that matter for AI tailoring quality from optional ones.
+
+### Applications, pipelines & companies
+
+- Kanban-style application tracking through a configurable recruitment pipeline.
+- Company tracking, with "Add Company" available directly from a job listing (LinkedIn company-page enrichment, same honesty caveat as profile sync).
+
+## Tech stack
+
+- **Framework**: Next.js 16 (App Router, Turbopack)
+- **Database**: PostgreSQL via Prisma
+- **AI**: OpenRouter or Ollama (pluggable — see `src/lib/ai`)
+- **Document generation**: LaTeX (`pdflatex`) compiled server-side
+- **OCR**: Tesseract.js + pdfjs-dist (for importing scanned CVs)
+- **UI**: Tailwind CSS, Base UI, shadcn-style components
+
+## Getting started (Docker — recommended)
+
+This is the primary supported path: it bundles PostgreSQL and (optionally) Ollama alongside the app, with no manual database or LaTeX toolchain setup required.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env
+# edit .env — at minimum set OPENROUTER_API_KEY if you're using OpenRouter
+
+docker compose up
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The app will be available at **http://localhost:3000**. On first start, the database schema is applied automatically.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+If you're using **Ollama** instead of OpenRouter, it runs as its own container (`ollama` service) — no separate install needed. Pull a model into it once running:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+docker compose exec ollama ollama pull llama3.1
+```
 
-## Learn More
+Then select Ollama as your provider in Settings.
 
-To learn more about Next.js, take a look at the following resources:
+### GPU acceleration for Ollama
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+If you have an NVIDIA GPU, uncomment the `deploy.resources` block under the `ollama` service in `docker-compose.yml`. Requires the NVIDIA Container Toolkit on Linux, or (on Windows) Docker Desktop with the WSL2 backend and an up-to-date NVIDIA driver — no extra toolkit install needed on Windows, Docker Desktop handles GPU passthrough itself. Without a GPU, Ollama still works, just on CPU.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Getting started (local development)
 
-## Deploy on Vercel
+Requires Node.js 22+, PostgreSQL, and a local LaTeX distribution (`texlive` with at least `latex-base`, `latex-recommended`, `latex-extra`, and `fonts-recommended`) for CV/cover-letter PDF generation to work.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm install
+cp .env.example .env   # point DATABASE_URL at your local Postgres
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+npx prisma generate
+npx prisma db push
+
+npm run dev
+```
+
+## Configuration
+
+All AI/integration configuration can be set either as environment variables (`.env` — read once at startup, shared across the deployment) or in the Settings page (stored per-instance in the database, overrides the environment). Search preferences and content rules are Settings-only.
+
+| Variable                         | Purpose                                                                                                    | Required                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `DATABASE_URL`                   | PostgreSQL connection string                                                                               | Yes                                                            |
+| `OPENROUTER_API_KEY`             | API key from [openrouter.ai](https://openrouter.ai)                                                        | If using OpenRouter                                            |
+| `OPENROUTER_MODEL`               | Model ID; the free-model list in Settings is fetched live so this doesn't need to be kept in sync manually | No                                                             |
+| `OLLAMA_BASE_URL`                | Where to reach Ollama — set automatically by `docker-compose.yml` when using the bundled service           | If using Ollama                                                |
+| `OLLAMA_MODEL`                   | Model name (must be pulled first)                                                                          | If using Ollama                                                |
+| `GITHUB_TOKEN`                   | Personal access token — raises API rate limits and lets your username be detected automatically            | No                                                             |
+| `KAGGLE_USERNAME` / `KAGGLE_KEY` | From [kaggle.com/settings](https://www.kaggle.com/settings)                                                | No, but sync falls back to unreliable page-scraping without it |
+
+## Project structure
+
+```
+src/
+  app/
+    (pages)/            Job search, profile, CV/cover-letter builders, applications, pipelines, companies, settings
+    api/                 All backend routes — organized by resource
+  components/            UI components, organized by feature area
+  lib/
+    ai/                  Provider abstraction (OpenRouter/Ollama), prompts, schemas, structured-extraction logic
+    services/
+      job-search/         LinkedIn/Indeed scrapers
+      job-enrichment.ts    Shared full-description-fetch + AI-clean logic (used by search and analyze alike)
+      research-task.ts     Background task runner + staleness/orphan detection
+      latex/                CV/cover-letter template + LaTeX generation/compilation
+      profile-sync/         GitHub/Kaggle/LinkedIn/portfolio sync
+      company-sync/          LinkedIn company enrichment
+prisma/
+  schema.prisma           Full data model
+docker-compose.yml         app + db + ollama services
+Dockerfile                  Multi-stage build, includes the LaTeX toolchain
+```
+
+## Known limitations
+
+- **LinkedIn scraping is inherently unreliable.** LinkedIn requires a logged-in session for full profile and company pages, and blocks non-browser search requests aggressively. This isn't a bug in this app — there's no API access available for this without a LinkedIn business partnership. Where this matters, the app is upfront about it and offers a reliable alternative (LinkedIn's own official data export) where one exists.
+- **Free-tier AI models rotate.** OpenRouter's free-model catalog changes over time — the Settings page fetches it live rather than hardcoding a list, but a model that worked last month may occasionally need to be re-selected.
+- **CPU-only Ollama is slow.** For anything beyond small models, GPU acceleration (see above) is strongly recommended for reasonable response times.
+
