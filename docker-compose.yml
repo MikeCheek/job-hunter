@@ -1,0 +1,75 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: jobfinder
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Optional — only needed if you want to use Ollama as your AI provider.
+  # Running it as its own container here (rather than on your host machine)
+  # avoids host-networking issues entirely: Ollama binds to 127.0.0.1 by
+  # default, which even "host.docker.internal" can't reach from inside a
+  # container — you'd otherwise need to set OLLAMA_HOST=0.0.0.0 yourself
+  # when running "ollama serve" on the host. This way it's just another
+  # service on the same Docker network, reachable by name.
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # Requires the NVIDIA Container Toolkit installed on the host (see
+    # README/setup notes) — without it, this will fail to start. Comment
+    # this block back out to fall back to CPU-only.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgres@db:5432/jobfinder"
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}
+      # Points at the "ollama" service above by default. If you'd rather
+      # run Ollama on your host machine instead of in Docker, set
+      # OLLAMA_BASE_URL=http://host.docker.internal:11434 in your .env —
+      # but you'll need OLLAMA_HOST=0.0.0.0 set when starting Ollama on the
+      # host for that to actually be reachable (see the note above).
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      KAGGLE_USERNAME: ${KAGGLE_USERNAME:-}
+      KAGGLE_KEY: ${KAGGLE_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - pdfs:/app/public/pdfs
+      - uploads:/app/public/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  pdfs:
+  uploads:
+  ollama_data:

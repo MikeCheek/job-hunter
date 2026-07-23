@@ -1,0 +1,429 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Profile {
+  id              String   @id @default(cuid())
+  name            String
+  email           String?
+  phone           String?
+  location        String?
+  linkedInUrl     String?
+  portfolioUrl    String?
+  githubUsername  String?
+  kaggleUsername  String?
+  summary         String?
+  profilePictureUrl String?
+
+  skills          Skill[]
+  experiences     Experience[]
+  projects        Project[]
+  education       Education[]
+  certifications  Certification[]
+
+  cvTemplates           CvTemplate[]
+  coverLetterTemplates  CoverLetterTemplate[]
+
+  settings        UserSettings?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Skill {
+  id          String  @id @default(cuid())
+  name        String
+  category    String?
+  proficiency Int?
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, name])
+}
+
+model Experience {
+  id          String    @id @default(cuid())
+  company     String
+  position    String
+  location    String?
+  startDate   DateTime
+  endDate     DateTime?
+  current     Boolean   @default(false)
+  description String?
+  achievements String[]
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  url          String?
+  repoUrl      String?
+  readme       String?  @db.Text
+  technologies String[]
+  highlights   String[]
+  source       String?
+  groupName    String?
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+model Education {
+  id          String    @id @default(cuid())
+  institution String
+  degree      String
+  field       String?
+  startDate   DateTime
+  endDate     DateTime?
+  gpa         Float?
+  description String?
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+model Certification {
+  id         String     @id @default(cuid())
+  name       String
+  issuer     String?
+  date       DateTime?
+  url        String?
+  expiryDate DateTime?
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+model Job {
+  id                String    @id @default(cuid())
+  externalId        String?   @unique
+  title             String
+  company           String
+  location          String?
+  description       String
+  requirements      String[]
+  responsibilities  String[]
+  salaryMin         Int?
+  salaryMax         Int?
+  currency          String?   @default("USD")
+  jobType           String?
+  seniorityLevel    String?
+  remote            Boolean?
+  originalLanguage    String?
+  originalDescription String?  @db.Text
+  source            String
+  sourceUrl         String?
+  postedDate        DateTime?
+  scrapedAt         DateTime  @default(now())
+
+  analysis     JobAnalysis?
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Company {
+  id            String   @id @default(cuid())
+  name          String
+  website       String?
+  careerPageUrl String?
+  logoUrl       String?
+  industry      String?
+  location      String?
+  size          String?
+  description   String?
+  notes         String?
+  isFavourite   Boolean  @default(false)
+  lastChecked   DateTime?
+
+  jobs          CompanyJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CompanyJob {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  title       String
+  url         String?
+  location    String?
+  postedDate  DateTime?
+  description String?
+  isNew       Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+}
+
+model JobAnalysis {
+  id      String @id @default(cuid())
+  jobId   String @unique
+  job     Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  matchScore       Float
+  skillMatch       String[]
+  skillGap         String[]
+  experienceMatch  Boolean?
+  educationMatch   Boolean?
+  summary          String
+  recommendation   String
+  suggestedCvFocus String[]
+  salaryEstimate   String?
+
+  createdAt DateTime @default(now())
+}
+
+model Application {
+  id          String            @id @default(cuid())
+  jobId       String
+  job         Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  status      ApplicationStatus @default(SAVED)
+  appliedDate DateTime?
+  followUpDate DateTime?
+
+  cvVersionId        String?
+  cvVersion          CvVersion?         @relation(fields: [cvVersionId], references: [id], onDelete: SetNull)
+  coverLetterVersionId String?
+  coverLetterVersion   CoverLetterVersion? @relation(fields: [coverLetterVersionId], references: [id], onDelete: SetNull)
+
+  pipelineId String?
+  pipeline   RecruitmentPipeline? @relation(fields: [pipelineId], references: [id])
+
+  applicationSteps ApplicationStep[]
+
+  notes         String?
+  interviewer   String?
+  interviewDate DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum ApplicationStatus {
+  SAVED
+  REVIEWING
+  READY_TO_APPLY
+  APPLIED
+  INTERVIEW_SCHEDULED
+  INTERVIEW_COMPLETED
+  TECHNICAL_ASSESSMENT
+  OFFER_RECEIVED
+  NEGOTIATING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+model CvTemplate {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  latexCode   String
+  style       String
+  maxPages    Int     @default(1)
+  isDefault   Boolean @default(false)
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  versions CvVersion[]
+}
+
+model CvVersion {
+  id   String @id @default(cuid())
+  name String?
+
+  jobId    String?
+  jobTitle String?
+  company  String?
+
+  templateId String
+  template   CvTemplate @relation(fields: [templateId], references: [id])
+
+  latexCode String
+  pdfPath   String?
+  aiNotes   String?
+
+  applications Application[]
+
+  createdAt DateTime @default(now())
+}
+
+model CoverLetterTemplate {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  latexCode   String
+  style       String
+  isDefault   Boolean @default(false)
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  versions CoverLetterVersion[]
+}
+
+model CoverLetterVersion {
+  id   String @id @default(cuid())
+  name String?
+
+  jobId    String?
+  jobTitle String?
+  company  String?
+
+  templateId String
+  template   CoverLetterTemplate @relation(fields: [templateId], references: [id])
+
+  latexCode String
+  pdfPath   String?
+  aiNotes   String?
+
+  applications Application[]
+
+  createdAt DateTime @default(now())
+}
+
+model RecruitmentPipeline {
+  id        String  @id @default(cuid())
+  name      String
+  isDefault Boolean @default(false)
+
+  steps        RecruitmentStep[]
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RecruitmentStep {
+  id         String  @id @default(cuid())
+  pipelineId String
+  pipeline   RecruitmentPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+
+  name  String
+  order Int
+  color String?
+
+  applicationSteps ApplicationStep[]
+
+  createdAt DateTime @default(now())
+}
+
+model ApplicationStep {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  stepId String
+  step   RecruitmentStep @relation(fields: [stepId], references: [id])
+
+  status        StepStatus  @default(PENDING)
+  notes         String?
+  scheduledDate DateTime?
+  completedDate DateTime?
+  interviewer   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([applicationId, stepId])
+}
+
+enum StepStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+  FAILED
+}
+
+model UserSettings {
+  id String @id @default(cuid())
+
+  defaultAiProvider String  @default("openrouter")
+  openrouterApiKey  String?
+  openrouterModel   String?
+  ollamaBaseUrl     String?
+  ollamaModel       String?
+  temperature       Float   @default(0.7)
+
+  githubToken   String?
+  kaggleUsername String?
+  kaggleKey      String?
+
+  cvRules String[] @default(["Maximum 1 page", "No text overflow — content must fit cleanly within the page", "Include at most 3 of the most relevant projects", "Always include education and work experience sections", "Highlight experience and skills tailored to the specific position being applied for", "List skills most relevant to the position first, then other skills", "Include a brief mention of soft skills and personal interests"])
+  coverLetterRules String[] @default(["Maximum 1 page", "No text overflow — content must fit cleanly within the page", "Tailor the tone and content to the specific position and company", "Reference specific, genuine connections between the candidate's background and the role — avoid generic phrasing"])
+
+  defaultKeywords  String[]
+  defaultLocations String[]
+  excludeKeywords  String[]
+  minMatchScore    Float   @default(50)
+
+  emailAlerts    Boolean @default(false)
+  alertFrequency String  @default("daily")
+
+  profileId String @unique
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+// Runs server-side, independent of any browser tab being open — a search
+// kicks this off and the actual search/enrich/analyze work continues on
+// the server regardless of navigation. The frontend polls this record to
+// show progress and can resume showing it after navigating away and back.
+model ResearchTask {
+  id     String @id @default(cuid())
+  status String @default("running") // running, completed, cancelled, failed
+
+  keywords         String[]
+  locations        String[]
+  sources          String[]
+  prompt           String?
+  seniorityLevel   String?
+  jobType          String?
+  remote           Boolean?
+  autoFetchDetails Boolean  @default(true)
+  autoAnalyze      Boolean  @default(true)
+
+  totalJobs       Int      @default(0)
+  processedJobs   Int      @default(0)
+  jobIds          String[]
+  cancelRequested Boolean  @default(false)
+  error           String?
+  lastHeartbeat   DateTime @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SavedSearch {
+  id   String @id @default(cuid())
+  name String
+
+  keywords         String[]
+  locations        String[]
+  sources          String[]
+  prompt           String?
+  seniorityLevel   String?
+  jobType          String?
+  remote           Boolean?
+  autoFetchDetails Boolean  @default(true)
+  autoAnalyze      Boolean  @default(true)
+
+  createdAt DateTime  @default(now())
+  lastRunAt DateTime?
+}
