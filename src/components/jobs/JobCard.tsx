@@ -1,7 +1,8 @@
 "use client"
 
+import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { MapPin, Briefcase, Building2, Sparkles, DollarSign, Languages } from "lucide-react"
+import { MapPin, Briefcase, Building2, Sparkles, DollarSign, Languages, Star } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -15,6 +16,28 @@ interface JobCardProps {
 export function JobCard({ job }: JobCardProps) {
   const router = useRouter()
   const analysis = job.analysis
+  const [starred, setStarred] = useState(job.starred)
+  const [togglingStar, setTogglingStar] = useState(false)
+
+  async function handleToggleStar(e: React.MouseEvent) {
+    e.stopPropagation()
+    if (togglingStar) return
+    const next = !starred
+    setStarred(next) // optimistic
+    setTogglingStar(true)
+    try {
+      const res = await fetch(`/api/jobs/${job.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ starred: next }),
+      })
+      if (!res.ok) throw new Error("Failed")
+    } catch {
+      setStarred(!next) // revert on failure
+    } finally {
+      setTogglingStar(false)
+    }
+  }
 
   function getSourceColor(source: string) {
     switch (source.toLowerCase()) {
@@ -35,7 +58,17 @@ export function JobCard({ job }: JobCardProps) {
       <CardContent className="flex gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="font-medium leading-snug truncate">{job.title}</h3>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={handleToggleStar}
+                className="shrink-0 text-muted-foreground hover:text-amber-500 disabled:opacity-50"
+                title={starred ? "Unstar this job" : "Star this job for quick access"}
+              >
+                <Star className={cn("size-4", starred && "fill-amber-500 text-amber-500")} />
+              </button>
+              <h3 className="font-medium leading-snug truncate">{job.title}</h3>
+            </div>
             {analysis ? (
               <div
                 className={cn(

@@ -1,0 +1,31 @@
+# Adds mock data on top of the main docker-compose.yml, for local testing
+# or demos without needing to manually create a profile/jobs first.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d db
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml run --rm seed
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up
+#
+# Or, once db is healthy, just run the seed step directly:
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml run --rm seed
+#
+# This is additive — it doesn't replace your normal docker-compose.yml,
+# just layers a "seed" service on top of it. Your regular
+#   docker compose up
+# (without -f docker-compose.mock.yml) is completely unaffected and starts
+# with an empty database as usual.
+
+services:
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Reuses the same build as the app service — it already has Prisma,
+      # the schema, and all dependencies needed to run the seed script.
+      target: builder
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgres@db:5432/jobfinder"
+    command: sh -c "npx prisma db push --skip-generate --accept-data-loss && npx tsx prisma/seed.ts"
+    depends_on:
+      db:
+        condition: service_healthy

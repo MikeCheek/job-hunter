@@ -4,6 +4,29 @@ A self-hosted job search and application assistant: search LinkedIn/Indeed (or d
 
 Built with Next.js, PostgreSQL, and your choice of AI provider (OpenRouter or a local Ollama model) — all data stays in your own database.
 
+## Screenshots
+
+<!--
+  Placeholders — add your own screenshots to docs/screenshots/ with these
+  exact filenames (or update the paths below to match whatever you use).
+  Suggested shots, based on what's actually distinctive about this app:
+    dashboard.png     — the main dashboard
+    job-search.png     — prompt-based search with results and match scores
+    cv-builder.png      — the CV builder, PDF preview + editor side by side
+    profile.png          — profile completion + sync panel
+-->
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/1.png" alt="Profile" /><p align="center"><sub>Profile</sub></p></td>
+    <td width="50%"><img src="docs/screenshots/2.png" alt="Job search" /><p align="center"><sub>Prompt-based job search with AI match scores</sub></p></td>
+  </tr>
+  <tr>
+  <td width="50%"><img src="docs/screenshots/3.png" alt="More job results" /><p align="center"><sub>More job results</sub></p></td>
+    <td width="50%"><img src="docs/screenshots/4.png" alt="CV builder" /><p align="center"><sub>CV builder</sub></p></td>
+  </tr>
+</table>
+
 ## Features
 
 ### Job search & research
@@ -80,6 +103,19 @@ Then select Ollama as your provider in Settings.
 
 If you have an NVIDIA GPU, uncomment the `deploy.resources` block under the `ollama` service in `docker-compose.yml`. Requires the NVIDIA Container Toolkit on Linux, or (on Windows) Docker Desktop with the WSL2 backend and an up-to-date NVIDIA driver — no extra toolkit install needed on Windows, Docker Desktop handles GPU passthrough itself. Without a GPU, Ollama still works, just on CPU.
 
+### Mock data for testing/demos
+
+To try the app without manually building a profile and adding jobs first, `docker-compose.mock.yml` layers a one-shot seeding service on top of the normal setup — it's additive, so your regular `docker compose up` (without this file) is unaffected and still starts from an empty database.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d db
+docker compose -f docker-compose.yml -f docker-compose.mock.yml run --rm seed
+```
+
+This creates a mock profile (skills, experience, education, projects, certifications, default settings) and a handful of mock job listings — including one already analyzed with a match score and one left unanalyzed, so both states are visible right away. It's idempotent: running the `seed` command again does nothing if the mock profile already exists, rather than creating duplicates. To reseed from scratch, delete the mock profile (search for `jamie.rivera@example.com`) and re-run it.
+
+The seed script lives at `prisma/seed.ts` — edit it directly if you want different or additional mock data.
+
 ## Getting started (local development)
 
 Requires Node.js 22+, PostgreSQL, and a local LaTeX distribution (`texlive` with at least `latex-base`, `latex-recommended`, `latex-extra`, and `fonts-recommended`) for CV/cover-letter PDF generation to work.
@@ -92,6 +128,12 @@ npx prisma generate
 npx prisma db push
 
 npm run dev
+```
+
+For mock data outside Docker, run the same seed script directly once your database is up:
+
+```bash
+npx tsx prisma/seed.ts
 ```
 
 ## Configuration
@@ -127,7 +169,9 @@ src/
       company-sync/          LinkedIn company enrichment
 prisma/
   schema.prisma           Full data model
+  seed.ts                  Mock data for testing/demos (see above)
 docker-compose.yml         app + db + ollama services
+docker-compose.mock.yml    Adds mock-data seeding on top of the above (optional, additive)
 Dockerfile                  Multi-stage build, includes the LaTeX toolchain
 ```
 

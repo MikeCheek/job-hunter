@@ -293,7 +293,7 @@ Return ONLY valid JSON, no markdown fences.`;
     return result;
   }
 
-  async buildCv(job: any, profile: any, templateId: string, aiService: any, rules?: string[]): Promise<{ latex: string; pdf: Buffer }> {
+  async buildCv(job: any, profile: any, templateId: string, aiService: any, rules?: string[], compile = true): Promise<{ latex: string; pdf: Buffer | null }> {
     const template = this.getTemplate(templateId, "cv") as CvTemplateData;
     const content = await this.generateCvContent(job, profile, aiService, rules);
 
@@ -306,14 +306,19 @@ Return ONLY valid JSON, no markdown fences.`;
       latex = latex.replace("\\begin{document}", "\\usepackage{graphicx}\n\\begin{document}");
     }
 
+    if (!compile) return { latex, pdf: null };
+
     const pdf = await this.compiler.compile(latex);
     return { latex, pdf };
   }
 
-  async buildCoverLetter(job: any, profile: any, templateId: string, aiService: any, rules?: string[]): Promise<{ latex: string; pdf: Buffer }> {
+  async buildCoverLetter(job: any, profile: any, templateId: string, aiService: any, rules?: string[], compile = true): Promise<{ latex: string; pdf: Buffer | null }> {
     const template = this.getTemplate(templateId, "cover") as CoverLetterTemplateData;
     const content = await this.generateCoverContent(job, profile, aiService, rules);
     const latex = this.replacePlaceholders(template.latexCode, content);
+
+    if (!compile) return { latex, pdf: null };
+
     const pdf = await this.compiler.compile(latex);
     return { latex, pdf };
   }

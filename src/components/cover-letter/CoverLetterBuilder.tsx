@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Check, FileText, Sparkles, Download } from "lucide-react";
+import { Check, FileText, Sparkles, Download, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { JobCombobox } from "@/components/jobs/JobCombobox";
 import { cn } from "@/lib/utils";
 import CoverLetterEditor from "./CoverLetterEditor";
 import CoverLetterPreview from "./CoverLetterPreview";
@@ -22,6 +22,7 @@ interface SavedJob {
   id: string;
   title: string;
   company: string;
+  starred?: boolean;
 }
 
 const steps = [
@@ -155,6 +156,8 @@ export default function CoverLetterBuilder({ onSaved }: CoverLetterBuilderProps)
     }
   };
 
+  const [isCompiling, setIsCompiling] = useState(false);
+
   const handleSave = async () => {
     try {
       const res = await fetch("/api/cover-letter/versions", {
@@ -173,20 +176,28 @@ export default function CoverLetterBuilder({ onSaved }: CoverLetterBuilderProps)
       }
       const data = await res.json();
       setClId(data.id);
+      setPdfUrl(data.pdfUrl);
       onSaved?.(data.id);
-      toast.success("Cover letter version saved");
+      toast.success("Cover letter saved and PDF compiled");
+      return data.pdfUrl as string;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
+      return null;
     }
   };
 
-  const handleDownload = () => {
-    if (pdfUrl) {
-      const link = document.createElement("a");
-      link.href = pdfUrl;
-      link.download = `cover-letter-${clId || "draft"}.pdf`;
-      link.click();
+  const handleDownload = async () => {
+    let url = pdfUrl;
+    if (!url) {
+      setIsCompiling(true);
+      url = await handleSave();
+      setIsCompiling(false);
+      if (!url) return;
     }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `cover-letter-${clId || "draft"}.pdf`;
+    link.click();
   };
 
   return (
@@ -205,23 +216,7 @@ export default function CoverLetterBuilder({ onSaved }: CoverLetterBuilderProps)
             <CardContent>
               <div className="space-y-2">
                 <Label>Job</Label>
-                <Select value={selectedJobId} onValueChange={(v) => v && setSelectedJobId(v)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a saved job">
-                      {(id: string) => {
-                        const job = jobs.find((j) => j.id === id)
-                        return job ? `${job.title} at ${job.company}` : "Select a saved job"
-                      }}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {jobs.map((job) => (
-                      <SelectItem key={job.id} value={job.id}>
-                        {job.title} at {job.company}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <JobCombobox jobs={jobs} value={selectedJobId} onChange={setSelectedJobId} />
                 {jobs.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     No saved jobs yet — add one from the Jobs page first.
@@ -259,18 +254,24 @@ export default function CoverLetterBuilder({ onSaved }: CoverLetterBuilderProps)
       {currentStep === 3 && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2">
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              <CoverLetterEditor
-                latexCode={latexCode}
-                onChange={setLatexCode}
-                onRegenerate={handleRegenerate}
-                isRegenerating={isGenerating}
-              />
-              <CoverLetterPreview
-                latexCode={latexCode}
-                pdfUrl={pdfUrl}
-                onDownload={handleDownload}
-              />
+            <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
+              <div className="xl:col-span-3">
+                <CoverLetterPreview
+                  latexCode={latexCode}
+                  pdfUrl={pdfUrl}
+                  onDownload={handleDownload}
+                  onCompile={handleSave}
+                  isCompiling={isCompiling}
+                />
+              </div>
+              <div className="xl:col-span-2">
+                <CoverLetterEditor
+                  latexCode={latexCode}
+                  onChange={setLatexCode}
+                  onRegenerate={handleRegenerate}
+                  isRegenerating={isGenerating}
+                />
+              </div>
             </div>
           </div>
           <div className="space-y-4">
@@ -285,9 +286,13 @@ export default function CoverLetterBuilder({ onSaved }: CoverLetterBuilderProps)
               <Button className="flex-1" onClick={handleSave}>
                 Save Version
               </Button>
-              <Button variant="outline" onClick={handleDownload} disabled={!pdfUrl}>
-                <Download className="h-4 w-4 mr-1" />
-                Download
+              <Button variant="outline" onClick={handleDownload} disabled={isCompiling}>
+                {isCompiling ? (
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4 mr-1" />
+                )}
+                {isCompiling ? "Compiling..." : "Download"}
               </Button>
             </div>
           </div>

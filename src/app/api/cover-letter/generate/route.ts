@@ -2,9 +2,6 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { CvBuilder } from "@/lib/services/latex/builder"
 import { TemplateService } from "@/lib/services/latex/templates"
-import { LatexCompiler } from "@/lib/services/latex/compiler"
-import { mkdir, writeFile } from "fs/promises"
-import { join } from "path"
 
 export async function POST(req: NextRequest) {
   try {
@@ -62,39 +59,22 @@ export async function POST(req: NextRequest) {
 
     const builder = new CvBuilder()
     let latex: string
-    let pdf: Buffer
 
     try {
-      const result = await builder.buildCoverLetter(job, profile, templateId, aiAdapter, settings?.coverLetterRules)
+      // compile=false — same reasoning as the CV route: generation should
+      // be fast/cheap, the actual pdflatex compile is deferred to an
+      // explicit save/download action.
+      const result = await builder.buildCoverLetter(job, profile, templateId, aiAdapter, settings?.coverLetterRules, false)
       latex = result.latex
-      pdf = result.pdf
     } catch (buildError) {
       if (builtIn) {
         console.warn("AI-based cover letter generation failed, using non-AI fallback content:", buildError)
         const fallbackContent = builder.buildFallbackCoverContent(profile, job)
         latex = builder.replacePlaceholders(builtIn.latexCode, fallbackContent)
-        const compiler = new LatexCompiler()
-        try {
-          pdf = await compiler.compile(latex)
-        } catch (compileError) {
-          const message = compileError instanceof Error ? compileError.message : "Unknown compile error"
-          console.error("Cover letter LaTeX compilation failed:", compileError)
-          return NextResponse.json(
-            { error: `Failed to compile cover letter: ${message}`, latex },
-            { status: 500 }
-          )
-        }
       } else {
         throw buildError
       }
     }
-
-    const pdfFileName = `cover-letter-${Date.now()}.pdf`
-    const pdfPath = `/api/pdfs/${pdfFileName}`
-
-    const pdfDir = join(process.cwd(), "public", "pdfs")
-    await mkdir(pdfDir, { recursive: true })
-    await writeFile(join(pdfDir, pdfFileName), pdf)
 
     const clVersion = await db.coverLetterVersion.create({
       data: {
@@ -104,14 +84,13 @@ export async function POST(req: NextRequest) {
         company: job.company,
         templateId: clTemplate.id,
         latexCode: latex,
-        pdfPath,
+        pdfPath: null,
       },
     })
 
     return NextResponse.json({
       coverLetterVersionId: clVersion.id,
       latex: clVersion.latexCode,
-      pdfUrl: clVersion.pdfPath,
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to generate cover letter"

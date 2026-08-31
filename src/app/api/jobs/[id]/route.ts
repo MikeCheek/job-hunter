@@ -50,6 +50,7 @@ export async function PUT(
         ...(body.currency !== undefined && { currency: body.currency }),
         ...(body.jobType !== undefined && { jobType: body.jobType }),
         ...(body.remote !== undefined && { remote: body.remote }),
+        ...(body.starred !== undefined && { starred: body.starred }),
         ...(body.source !== undefined && { source: body.source }),
         ...(body.url !== undefined && { sourceUrl: body.url }),
         ...(body.sourceUrl !== undefined && { sourceUrl: body.sourceUrl }),

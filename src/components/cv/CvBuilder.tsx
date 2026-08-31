@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Check, FileText, Sparkles, Download } from "lucide-react";
+import { Check, FileText, Sparkles, Download, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { JobCombobox } from "@/components/jobs/JobCombobox";
 import { cn } from "@/lib/utils";
 import TemplateSelector from "./TemplateSelector";
 import CvEditor from "./CvEditor";
@@ -22,6 +22,7 @@ interface SavedJob {
   id: string;
   title: string;
   company: string;
+  starred?: boolean;
 }
 
 const steps = [
@@ -156,6 +157,8 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
     }
   };
 
+  const [isCompiling, setIsCompiling] = useState(false);
+
   const handleSave = async () => {
     try {
       const res = await fetch("/api/cv/versions", {
@@ -174,20 +177,30 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       }
       const data = await res.json();
       setCvId(data.id);
+      setPdfUrl(data.pdfUrl);
       onSaved?.(data.id);
-      toast.success("CV version saved");
+      toast.success("CV saved and PDF compiled");
+      return data.pdfUrl as string;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
+      return null;
     }
   };
 
-  const handleDownload = () => {
-    if (pdfUrl) {
-      const link = document.createElement("a");
-      link.href = pdfUrl;
-      link.download = `cv-${cvId || "draft"}.pdf`;
-      link.click();
+  const handleDownload = async () => {
+    let url = pdfUrl;
+    if (!url) {
+      // No compiled PDF yet — compile (and save) on the way to
+      // downloading, rather than requiring a separate Save click first.
+      setIsCompiling(true);
+      url = await handleSave();
+      setIsCompiling(false);
+      if (!url) return;
     }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `cv-${cvId || "draft"}.pdf`;
+    link.click();
   };
 
   return (
@@ -206,23 +219,7 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
             <CardContent>
               <div className="space-y-2">
                 <Label>Job</Label>
-                <Select value={selectedJobId} onValueChange={(v) => v && setSelectedJobId(v)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a saved job">
-                      {(id: string) => {
-                        const job = jobs.find((j) => j.id === id)
-                        return job ? `${job.title} at ${job.company}` : "Select a saved job"
-                      }}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {jobs.map((job) => (
-                      <SelectItem key={job.id} value={job.id}>
-                        {job.title} at {job.company}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <JobCombobox jobs={jobs} value={selectedJobId} onChange={setSelectedJobId} />
                 {jobs.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     No saved jobs yet — add one from the Jobs page first.
@@ -262,18 +259,24 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       {currentStep === 3 && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2">
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              <CvEditor
-                latexCode={latexCode}
-                onChange={setLatexCode}
-                onRegenerate={handleRegenerate}
-                isRegenerating={isGenerating}
-              />
-              <CvPreview
-                latexCode={latexCode}
-                pdfUrl={pdfUrl}
-                onDownload={handleDownload}
-              />
+            <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
+              <div className="xl:col-span-3">
+                <CvPreview
+                  latexCode={latexCode}
+                  pdfUrl={pdfUrl}
+                  onDownload={handleDownload}
+                  onCompile={handleSave}
+                  isCompiling={isCompiling}
+                />
+              </div>
+              <div className="xl:col-span-2">
+                <CvEditor
+                  latexCode={latexCode}
+                  onChange={setLatexCode}
+                  onRegenerate={handleRegenerate}
+                  isRegenerating={isGenerating}
+                />
+              </div>
             </div>
           </div>
           <div className="space-y-4">
@@ -288,9 +291,13 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
               <Button className="flex-1" onClick={handleSave}>
                 Save Version
               </Button>
-              <Button variant="outline" onClick={handleDownload} disabled={!pdfUrl}>
-                <Download className="h-4 w-4 mr-1" />
-                Download
+              <Button variant="outline" onClick={handleDownload} disabled={isCompiling}>
+                {isCompiling ? (
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4 mr-1" />
+                )}
+                {isCompiling ? "Compiling..." : "Download"}
               </Button>
             </div>
           </div>

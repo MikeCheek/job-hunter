@@ -119,6 +119,7 @@ model Job {
   currency          String?   @default("USD")
   jobType           String?
   seniorityLevel    String?
+  starred           Boolean   @default(false)
   remote            Boolean?
   originalLanguage    String?
   originalDescription String?  @db.Text

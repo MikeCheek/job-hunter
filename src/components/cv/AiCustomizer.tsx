@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { Sparkles, ChevronDown, CheckSquare, Square, Loader2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { JobCombobox } from "@/components/jobs/JobCombobox";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 
@@ -13,6 +13,7 @@ interface SavedJob {
   id: string;
   title: string;
   company: string;
+  starred?: boolean;
 }
 
 interface AiCustomizerProps {
@@ -82,23 +83,7 @@ export default function AiCustomizer({
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label>Target Job</Label>
-            <Select value={selectedJobId} onValueChange={(v) => v && setSelectedJobId(v)}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select a saved job">
-                  {(id: string) => {
-                    const job = jobs.find((j) => j.id === id)
-                    return job ? `${job.title} at ${job.company}` : "Select a saved job"
-                  }}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {jobs.map((job) => (
-                  <SelectItem key={job.id} value={job.id}>
-                    {job.title} at {job.company}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <JobCombobox jobs={jobs} value={selectedJobId} onChange={setSelectedJobId} />
           </div>
 
           <Separator />
