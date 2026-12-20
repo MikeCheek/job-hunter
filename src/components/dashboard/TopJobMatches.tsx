@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
 import { getScoreColor } from "@/lib/utils"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface JobWithAnalysis {
   id: string
@@ -24,7 +25,7 @@ export function TopJobMatches() {
   useEffect(() => {
     async function fetchJobs() {
       try {
-        const res = await fetch("/api/jobs")
+        const res = await sharedFetch("/api/jobs")
         if (!res.ok) throw new Error("Failed")
         const data: JobWithAnalysis[] = await res.json()
         setJobs(

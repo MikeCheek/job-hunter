@@ -28,10 +28,11 @@ export class TemplateService {
         latexCode: `\\documentclass[11pt,a4paper]{article}
 \\usepackage[utf8]{inputenc}
 \\usepackage[T1]{fontenc}
+\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}
 \\usepackage{geometry}
 \\usepackage{xcolor}
 \\usepackage{titlesec}
-\\usepackage{hyperref}
+\\usepackage[hidelinks]{hyperref}
 \\usepackage{enumitem}
 \\usepackage{graphicx}
 \\usepackage{parskip}
@@ -49,7 +50,7 @@ export class TemplateService {
 \\pagestyle{empty}
 
 \\newcommand{\\sidebarwidth}{2.4in}
-\\newcommand{\\mainwidth}{\\dimexpr\\textwidth-\\sidebarwidth-0.4in}
+\\newcommand{\\mainwidth}{\\dimexpr\\textwidth-\\sidebarwidth-0.8in}
 
 \\begin{document}
 \\noindent
@@ -58,14 +59,12 @@ export class TemplateService {
   \\color{white}
   \\vspace{0.3in}
   \\centering
-  \\CANDIDATE_PHOTO\\\\[6pt]
+  \\CANDIDATE_PHOTO_LINE
   {\\LARGE\\bfseries \\CANDIDATE_NAME}\\\\[6pt]
   \\vspace{0.2in}
 
   \\textbf{\\small Contact}\\\\[4pt]
-  \\small \\CANDIDATE_EMAIL\\\\
-  \\small \\CANDIDATE_PHONE\\\\
-  \\small \\CANDIDATE_LOCATION\\\\
+  \\small \\CANDIDATE_CONTACT_STACK\\\\
   \\vspace{0.2in}
 
   \\textbf{\\small Skills}\\\\[4pt]
@@ -77,21 +76,34 @@ export class TemplateService {
 \\begin{minipage}[t]{\\mainwidth}
   \\vspace{0.3in}
 
-  {\\LARGE\\bfseries\\color{sidebar} Summary}\\\\[6pt]
+  %%SECTION:SUMMARY_START%%
+{\\LARGE\\bfseries\\color{sidebar} Summary}\\par\\vspace{4pt}
   \\CANDIDATE_SUMMARY
+%%SECTION:SUMMARY_END%%
 
   \\vspace{0.15in}
-  {\\LARGE\\bfseries\\color{sidebar} Experience}\\\\[6pt]
+  %%SECTION:EXPERIENCE_START%%
+{\\LARGE\\bfseries\\color{sidebar} Experience}\\par\\vspace{4pt}
   \\CANDIDATE_EXPERIENCE
+%%SECTION:EXPERIENCE_END%%
 
   \\vspace{0.15in}
-  {\\LARGE\\bfseries\\color{sidebar} Education}\\\\[6pt]
+  %%SECTION:EDUCATION_START%%
+{\\LARGE\\bfseries\\color{sidebar} Education}\\par\\vspace{4pt}
   \\CANDIDATE_EDUCATION
+%%SECTION:EDUCATION_END%%
 
   \\vspace{0.15in}
-  {\\LARGE\\bfseries\\color{sidebar} Projects}\\\\[6pt]
+  %%SECTION:PROJECTS_START%%
+{\\LARGE\\bfseries\\color{sidebar} Projects}\\par\\vspace{4pt}
   \\CANDIDATE_PROJECTS
-\\end{minipage}
+%%SECTION:PROJECTS_END%%
+%%SECTION:CERTIFICATIONS_START%%
+  \\vspace{0.15in}
+  {\\LARGE\\bfseries\\color{sidebar} Certifications}\\par\\vspace{4pt}
+  \\CANDIDATE_CERTIFICATIONS
+%%SECTION:CERTIFICATIONS_END%%
+\\end{minipage}\\hspace*{0.35in}
 \\end{document}`,
       },
       {
@@ -103,10 +115,11 @@ export class TemplateService {
         latexCode: `\\documentclass[11pt,a4paper]{article}
 \\usepackage[utf8]{inputenc}
 \\usepackage[T1]{fontenc}
+\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}
 \\usepackage{geometry}
 \\usepackage{xcolor}
 \\usepackage{titlesec}
-\\usepackage{hyperref}
+\\usepackage[hidelinks]{hyperref}
 \\usepackage{enumitem}
 \\usepackage{parskip}
 
@@ -122,29 +135,40 @@ export class TemplateService {
 \\begin{document}
 
 \\begin{center}
-  \\CANDIDATE_PHOTO\\\\[6pt]
+  \\CANDIDATE_PHOTO_LINE
   {\\Huge\\bfseries \\CANDIDATE_NAME}\\\\[4pt]
-  \\CANDIDATE_EMAIL\\ $\\cdot$ \\CANDIDATE_PHONE\\ $\\cdot$ \\CANDIDATE_LOCATION\\\\
-  \\CANDIDATE_LINKEDIN\\ $\\cdot$ \\CANDIDATE_GITHUB
+  \\CANDIDATE_CONTACT_LINE
 \\end{center}
 
+%%SECTION:SUMMARY_START%%
 \\section{Professional Summary}
 \\CANDIDATE_SUMMARY
+%%SECTION:SUMMARY_END%%
 
+%%SECTION:EXPERIENCE_START%%
 \\section{Work Experience}
 \\CANDIDATE_EXPERIENCE
+%%SECTION:EXPERIENCE_END%%
 
+%%SECTION:EDUCATION_START%%
 \\section{Education}
 \\CANDIDATE_EDUCATION
+%%SECTION:EDUCATION_END%%
 
+%%SECTION:SKILLS_START%%
 \\section{Skills}
 \\CANDIDATE_SKILLS
+%%SECTION:SKILLS_END%%
 
+%%SECTION:PROJECTS_START%%
 \\section{Projects}
 \\CANDIDATE_PROJECTS
+%%SECTION:PROJECTS_END%%
 
+%%SECTION:CERTIFICATIONS_START%%
 \\section{Certifications}
 \\CANDIDATE_CERTIFICATIONS
+%%SECTION:CERTIFICATIONS_END%%
 
 \\end{document}`,
       },
@@ -157,8 +181,9 @@ export class TemplateService {
         latexCode: `\\documentclass[11pt,a4paper]{article}
 \\usepackage[utf8]{inputenc}
 \\usepackage[T1]{fontenc}
+\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}
 \\usepackage{geometry}
-\\usepackage{hyperref}
+\\usepackage[hidelinks]{hyperref}
 \\usepackage{enumitem}
 \\usepackage{parskip}
 \\usepackage{xcolor}
@@ -174,35 +199,50 @@ export class TemplateService {
 
 \\begin{flushleft}
   {\\Huge\\bfseries\\color{darktext} \\CANDIDATE_NAME}\\\\[8pt]
-  {\\color{lighttext}\\CANDIDATE_EMAIL\\ $|$
-  \\CANDIDATE_PHONE\\ $|$
-  \\CANDIDATE_LOCATION}
+  {\\color{lighttext}\\CANDIDATE_CONTACT_LINE}
 \\end{flushleft}
 
 \\vspace{0.3in}
 
-{\\large\\bfseries\\color{darktext} ABOUT ME}\\\\[6pt]
+%%SECTION:SUMMARY_START%%
+{\\large\\bfseries\\color{darktext} ABOUT ME}\\par\\vspace{4pt}
 \\color{lighttext}\\CANDIDATE_SUMMARY
+%%SECTION:SUMMARY_END%%
 
 \\vspace{0.25in}
 
-{\\large\\bfseries\\color{darktext} EXPERIENCE}\\\\[6pt]
+%%SECTION:EXPERIENCE_START%%
+{\\large\\bfseries\\color{darktext} EXPERIENCE}\\par\\vspace{4pt}
 \\color{darktext}\\CANDIDATE_EXPERIENCE
+%%SECTION:EXPERIENCE_END%%
 
 \\vspace{0.25in}
 
-{\\large\\bfseries\\color{darktext} EDUCATION}\\\\[6pt]
+%%SECTION:EDUCATION_START%%
+{\\large\\bfseries\\color{darktext} EDUCATION}\\par\\vspace{4pt}
 \\color{darktext}\\CANDIDATE_EDUCATION
+%%SECTION:EDUCATION_END%%
 
 \\vspace{0.25in}
 
-{\\large\\bfseries\\color{darktext} SKILLS}\\\\[6pt]
+%%SECTION:SKILLS_START%%
+{\\large\\bfseries\\color{darktext} SKILLS}\\par\\vspace{4pt}
 \\color{lighttext}\\CANDIDATE_SKILLS
+%%SECTION:SKILLS_END%%
 
 \\vspace{0.25in}
 
-{\\large\\bfseries\\color{darktext} PROJECTS}\\\\[6pt]
+%%SECTION:PROJECTS_START%%
+{\\large\\bfseries\\color{darktext} PROJECTS}\\par\\vspace{4pt}
 \\color{darktext}\\CANDIDATE_PROJECTS
+%%SECTION:PROJECTS_END%%
+
+%%SECTION:CERTIFICATIONS_START%%
+\\vspace{0.25in}
+
+{\\large\\bfseries\\color{darktext} CERTIFICATIONS}\\par\\vspace{4pt}
+\\color{darktext}\\CANDIDATE_CERTIFICATIONS
+%%SECTION:CERTIFICATIONS_END%%
 
 \\end{document}`,
       },
@@ -215,10 +255,10 @@ export class TemplateService {
         latexCode: `\\documentclass[11pt,a4paper]{article}
 \\usepackage[utf8]{inputenc}
 \\usepackage[T1]{fontenc}
+\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}
 \\usepackage{geometry}
 \\usepackage{xcolor}
-\\usepackage{titlesec}
-\\usepackage{hyperref}
+\\usepackage[hidelinks]{hyperref}
 \\usepackage{enumitem}
 \\usepackage{tikz}
 \\usepackage{parskip}
@@ -228,53 +268,64 @@ export class TemplateService {
 \\definecolor{secondary}{HTML}{2C3E50}
 \\definecolor{tertiary}{HTML}{ECF0F1}
 
-\\titleformat{\\section}{\\Large\\bfseries\\color{white}}{}{0em}{}[\\tikz[baseline=(S.base)]{\\node[fill=primary,anchor=west,inner sep=6pt,rounded corners=2pt](S)at(0,0) {};\\node[anchor=west,inner sep=0pt](T)at(S.east) {\\hspace{4pt}\\color{secondary}\\thesection};}]
-\\titlespacing{\\section}{0pt}{14pt}{8pt}
-
 \\setlength{\\parindent}{0pt}
 \\pagestyle{empty}
 
 \\begin{document}
 
 \\begin{tikzpicture}[remember picture, overlay]
-  \\fill[secondary] (current page.north west) rectangle ([yshift=-2.5cm]current page.north east);
+  \\fill[secondary] (current page.north west) rectangle ([yshift=-3cm]current page.north east);
+  % The header is placed on the page itself, so it stays in the band whatever the margins.
+  \\node[anchor=west,align=left,text width=\\textwidth,inner sep=0pt]
+    at ([xshift=\\dimexpr1in+\\oddsidemargin\\relax,yshift=-1.5cm]current page.north west) {%
+  {\\Huge\\bfseries\\color{white} \\CANDIDATE_NAME}\\\\[6pt]
+  {\\small\\color{tertiary}\\CANDIDATE_CONTACT_LINE}};
 \\end{tikzpicture}
 
-\\vspace*{-0.6in}
-\\begin{flushleft}
-  {\\Huge\\bfseries\\color{white} \\CANDIDATE_NAME}\\\\[6pt]
-  {\\color{tertiary}\\CANDIDATE_EMAIL\\ $\\bullet$ \\CANDIDATE_PHONE\\ $\\bullet$ \\CANDIDATE_LOCATION}
-\\end{flushleft}
+% Down to just below the band.
+\\vspace*{\\dimexpr3cm-1in-\\topmargin-\\headheight-\\headsep\\relax}
 
 \\vspace{0.3in}
 
-{\\large\\bfseries\\color{secondary} Profile}\\\\[6pt]
+%%SECTION:SUMMARY_START%%
+{\\large\\bfseries\\color{secondary} Profile}\\par\\vspace{4pt}
 \\CANDIDATE_SUMMARY
+%%SECTION:SUMMARY_END%%
 
 \\vspace{0.15in}
 
-{\\large\\bfseries\\color{secondary} Experience}\\\\[6pt]
+%%SECTION:EXPERIENCE_START%%
+{\\large\\bfseries\\color{secondary} Experience}\\par\\vspace{4pt}
 \\CANDIDATE_EXPERIENCE
+%%SECTION:EXPERIENCE_END%%
 
 \\vspace{0.15in}
 
-{\\large\\bfseries\\color{secondary} Education}\\\\[6pt]
+%%SECTION:EDUCATION_START%%
+{\\large\\bfseries\\color{secondary} Education}\\par\\vspace{4pt}
 \\CANDIDATE_EDUCATION
+%%SECTION:EDUCATION_END%%
 
 \\vspace{0.15in}
 
-{\\large\\bfseries\\color{secondary} Skills}\\\\[6pt]
+%%SECTION:SKILLS_START%%
+{\\large\\bfseries\\color{secondary} Skills}\\par\\vspace{4pt}
 \\CANDIDATE_SKILLS
+%%SECTION:SKILLS_END%%
 
 \\vspace{0.15in}
 
-{\\large\\bfseries\\color{secondary} Projects}\\\\[6pt]
+%%SECTION:PROJECTS_START%%
+{\\large\\bfseries\\color{secondary} Projects}\\par\\vspace{4pt}
 \\CANDIDATE_PROJECTS
+%%SECTION:PROJECTS_END%%
 
+%%SECTION:CERTIFICATIONS_START%%
 \\vspace{0.15in}
 
-{\\large\\bfseries\\color{secondary} Certifications}\\\\[6pt]
+{\\large\\bfseries\\color{secondary} Certifications}\\par\\vspace{4pt}
 \\CANDIDATE_CERTIFICATIONS
+%%SECTION:CERTIFICATIONS_END%%
 
 \\end{document}`,
       },
@@ -292,25 +343,21 @@ export class TemplateService {
         latexCode: `\\documentclass[11pt,a4paper]{letter}
 \\usepackage[utf8]{inputenc}
 \\usepackage[T1]{fontenc}
+\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}
 \\usepackage{geometry}
 \\usepackage{xcolor}
-\\usepackage{hyperref}
+\\usepackage[hidelinks]{hyperref}
 \\usepackage{parskip}
 
 \\geometry{margin=1in}
 \\definecolor{sectioncolor}{HTML}{1A1A2E}
 
 \\signature{\\CANDIDATE_NAME}
-\\address{\\CANDIDATE_EMAIL\\\\\\CANDIDATE_PHONE\\\\\\CANDIDATE_LOCATION}
+\\address{\\CANDIDATE_NAME\\\\\\CANDIDATE_CONTACT_STACK}
 \\date{\\today}
 
 \\begin{document}
-\\begin{letter}{
-  \\CANDIDATE_NAME\\\\
-  \\CANDIDATE_EMAIL\\\\
-  \\CANDIDATE_PHONE\\\\
-  \\CANDIDATE_LOCATION
-}
+\\begin{letter}{\\JOB_COMPANY}
 
 \\opening{Dear Hiring Manager,}
 
@@ -336,9 +383,10 @@ export class TemplateService {
         latexCode: `\\documentclass[11pt,a4paper]{article}
 \\usepackage[utf8]{inputenc}
 \\usepackage[T1]{fontenc}
+\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}
 \\usepackage{geometry}
 \\usepackage{xcolor}
-\\usepackage{hyperref}
+\\usepackage[hidelinks]{hyperref}
 \\usepackage{parskip}
 
 \\geometry{margin=1.2in}
@@ -352,10 +400,9 @@ export class TemplateService {
 
 \\noindent
 \\begin{minipage}{\\textwidth}
+  \\raggedright
   {\\Huge\\bfseries\\color{primary} \\CANDIDATE_NAME}\\\\[4pt]
-  {\\color{accent}\\CANDIDATE_EMAIL\\ $|$
-  \\CANDIDATE_PHONE\\ $|$
-  \\CANDIDATE_LOCATION}
+  {\\color{accent}\\CANDIDATE_CONTACT_LINE}
 \\end{minipage}
 
 \\vspace{0.3in}

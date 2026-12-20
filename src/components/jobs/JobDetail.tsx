@@ -5,23 +5,24 @@ import {
   MapPin,
   Building2,
   Briefcase,
-  Globe,
   ExternalLink,
   Calendar,
-  DollarSign,
+  Banknote,
   ArrowLeft,
   Send,
   FileText,
   Sparkles,
   Wifi,
   Languages,
+  Loader2,
 } from "lucide-react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
-import { formatDateShort, formatRelativeTime, truncate } from "@/lib/utils"
+import { formatSalary } from "@/lib/salary"
+import { formatRelativeTime } from "@/lib/utils"
 import { AiAnalysisPanel } from "./AiAnalysisPanel"
 import { AddCompanyFromJob } from "@/components/companies/AddCompanyFromJob"
 import type { Job, JobAnalysis } from "@prisma/client"
@@ -30,6 +31,9 @@ interface JobDetailProps {
   job: Job & { analysis?: JobAnalysis | null }
   onAnalyze?: (jobId: string) => void
   isAnalyzing?: boolean
+  // Translating or cleaning up the text: under way, or why it failed.
+  textProgress?: { working: boolean; problem?: string }
+  onFinishText?: () => void
   onApply?: (jobId: string) => void
   onSaveCv?: (jobId: string) => void
   onGenerateCoverLetter?: (jobId: string) => void
@@ -39,6 +43,8 @@ export function JobDetail({
   job,
   onAnalyze,
   isAnalyzing,
+  textProgress,
+  onFinishText,
   onApply,
   onSaveCv,
   onGenerateCoverLetter,
@@ -52,6 +58,8 @@ export function JobDetail({
         return "bg-blue-100 text-blue-800"
       case "indeed":
         return "bg-purple-100 text-purple-800"
+      case "adzuna":
+        return "bg-green-100 text-green-800"
       default:
         return "bg-gray-100 text-gray-800"
     }
@@ -106,10 +114,10 @@ export function JobDetail({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {job.salaryMin && job.salaryMax && (
+            {formatSalary(job) && (
               <div className="flex items-center gap-1 text-sm">
-                <DollarSign className="size-3.5" />
-                {job.salaryMin.toLocaleString()} - {job.salaryMax.toLocaleString()} {job.currency || "USD"}
+                <Banknote className="size-3.5" />
+                {formatSalary(job)}
               </div>
             )}
             {job.sourceUrl && (
@@ -132,7 +140,30 @@ export function JobDetail({
           <CardTitle>Description</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {job.originalLanguage && (
+          {(job.textState === "original" || job.textState === "raw") && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                {textProgress?.working ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <Languages className="size-3.5 shrink-0" />}
+                {job.textState === "original"
+                  ? `Posted in ${job.originalLanguage ?? "another language"}. ${textProgress?.working ? "Translating it to English…" : "Not translated yet."}`
+                  : `This is the text of the whole page. ${textProgress?.working ? "Picking out the ad…" : ""}`}
+                {textProgress?.problem && ` ${textProgress.problem}`}
+              </span>
+              {!textProgress?.working && onFinishText && (
+                <Button variant="outline" size="sm" className="h-6 text-xs" onClick={onFinishText}>
+                  {job.textState === "original" ? "Translate" : "Clean up"}
+                </Button>
+              )}
+            </div>
+          )}
+          {job.textState === "snippet" && (
+            <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              {"Adzuna only gives the beginning of the ad, and the score is based on that. For all of it, open the original and press the "}
+              <Link href="/save" className="underline">Save button</Link>
+              {" there."}
+            </p>
+          )}
+          {job.originalLanguage && !job.textState && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs">
               <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-500">
                 <Languages className="size-3.5 shrink-0" />

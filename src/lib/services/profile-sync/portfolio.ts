@@ -1,5 +1,5 @@
-import axios from "axios";
 import * as cheerio from "cheerio";
+import { safeGet } from "@/lib/net/safe-fetch"
 
 export interface PortfolioProject {
   name: string;
@@ -19,7 +19,7 @@ export interface PortfolioData {
 
 export class PortfolioSync {
   async fetchSite(url: string): Promise<PortfolioData> {
-    const response = await axios.get(url, {
+    const response = await safeGet(url, {
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",

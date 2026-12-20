@@ -23,9 +23,10 @@ export default function CoverLetterEditor({
   readOnly = false,
 }: CoverLetterEditorProps) {
   const [isEditing, setIsEditing] = useState(!readOnly);
-  const [code, setCode] = useState(latexCode ?? "");
   const [copied, setCopied] = useState(false);
 
+  // The text belongs to the page: regenerating or saving can replace it.
+  const code = latexCode ?? "";
   const lines = code ? code.split("\n").length : 0;
   const chars = code?.length ?? 0;
 
@@ -36,7 +37,6 @@ export default function CoverLetterEditor({
   };
 
   const handleChange = (value: string) => {
-    setCode(value);
     onChange?.(value);
   };
 

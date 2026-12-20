@@ -23,7 +23,7 @@ export interface FilterState {
 
 const JOB_TYPES = ["full-time", "part-time", "contract", "internship"]
 const DATE_OPTIONS = ["today", "week", "month", "all"]
-const SOURCE_OPTIONS = ["linkedin", "indeed", "manual"]
+const SOURCE_OPTIONS = ["linkedin", "adzuna", "indeed", "manual", "custom"]
 
 export function JobFilters({ filters, onChange }: JobFiltersProps) {
   function update<K extends keyof FilterState>(key: K, value: FilterState[K]) {
@@ -137,7 +137,7 @@ export function JobFilters({ filters, onChange }: JobFiltersProps) {
               className="cursor-pointer select-none"
               onClick={() => toggleSource(source)}
             >
-              {source.charAt(0).toUpperCase() + source.slice(1)}
+              {source === "custom" ? "Company Sources" : source.charAt(0).toUpperCase() + source.slice(1)}
             </Badge>
           ))}
         </div>

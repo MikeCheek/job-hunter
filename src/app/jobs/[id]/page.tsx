@@ -1,8 +1,8 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { JobDetail } from "@/components/jobs/JobDetail"
 import type { Job, JobAnalysis } from "@prisma/client"
 
@@ -15,6 +15,8 @@ export default function JobDetailPage() {
   const [job, setJob] = useState<JobWithAnalysis | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [textProgress, setTextProgress] = useState<{ working: boolean; problem?: string }>({ working: false })
+  const textStarted = useRef(false)
 
   const fetchJob = useCallback(async () => {
     try {
@@ -32,8 +34,34 @@ export default function JobDetailPage() {
   }, [jobId])
 
   useEffect(() => {
-    fetchJob()
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchJob()
+    })
   }, [fetchJob])
+
+  // Searches leave ads in other languages as they are: the translation is made
+  // for the ones that are opened.
+  const finishText = useCallback(async () => {
+    setTextProgress({ working: true })
+    try {
+      const res = await fetch(`/api/jobs/${jobId}/enrich`, { method: "POST" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "It didn't work this time.")
+      setJob((prev) => prev && { ...prev, ...data })
+      setTextProgress({ working: false })
+    } catch (err) {
+      setTextProgress({ working: false, problem: err instanceof Error ? err.message : "It didn't work this time." })
+    }
+  }, [jobId])
+
+  const textUnfinished = job?.textState === "original" || job?.textState === "raw"
+  useEffect(() => {
+    if (!textUnfinished || textStarted.current) return
+    textStarted.current = true
+    queueMicrotask(finishText)
+  }, [textUnfinished, finishText])
 
   async function handleAnalyze(id: string) {
     try {
@@ -66,6 +94,9 @@ export default function JobDetailPage() {
       const data = await res.json().catch(() => ({}))
       if (res.ok) {
         toast.success("Application saved")
+      } else if (res.status === 409 && data.existingId) {
+        toast.info("You already have an application for this job — opening it")
+        router.push(`/applications/${data.existingId}`)
       } else {
         toast.error(data.error || "Failed to save application")
       }
@@ -99,11 +130,13 @@ export default function JobDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
+    <div className="mx-auto max-w-3xl p-4 sm:p-6">
       <JobDetail
         job={job}
         onAnalyze={handleAnalyze}
         isAnalyzing={isAnalyzing}
+        textProgress={textProgress}
+        onFinishText={finishText}
         onApply={handleApply}
         onSaveCv={handleSaveCv}
         onGenerateCoverLetter={handleGenerateCoverLetter}

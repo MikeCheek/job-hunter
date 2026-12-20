@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    services:
+      # For the browser tests.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # pdflatex lets the LaTeX sandboxing tests run (they're skipped if it's missing).
+      - name: Install pdflatex
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends texlive-latex-base
+
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Migrate and seed a database
+        run: npx prisma migrate deploy && npm run db:seed
+      # The same files the Docker image runs.
+      - name: Start the app
+        run: |
+          cp -r .next/static .next/standalone/.next/
+          cp -r public .next/standalone/
+          cd .next/standalone
+          PORT=3000 HOSTNAME=127.0.0.1 nohup node server.js > "$RUNNER_TEMP/app.log" 2>&1 &
+          timeout 60 sh -c 'until curl -sf -o /dev/null http://127.0.0.1:3000/; do sleep 1; done'
+      - name: Browser tests
+        run: npm run test:e2e
+        env:
+          APP_URL: http://127.0.0.1:3000
+      - name: App log
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/app.log" || true

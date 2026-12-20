@@ -22,11 +22,37 @@ export async function register() {
     // manual restart) — the process that was working on it no longer
     // exists, so it would otherwise stay stuck forever with no way to
     // cancel it (nothing left alive to observe a cancel request).
+    // Once SECRETS_KEY is configured, encrypt any tokens that were saved in
+    // plain text before it was set.
+    if (process.env.SECRETS_KEY) {
+      try {
+        const { db } = await import("@/lib/db")
+        const { encryptSecret, isEncrypted } = await import("@/lib/secrets")
+        const all = await db.userSettings.findMany({ select: { id: true, githubToken: true, kaggleKey: true, adzunaAppKey: true } })
+        for (const row of all) {
+          const data: { githubToken?: string; kaggleKey?: string; adzunaAppKey?: string } = {}
+          if (row.githubToken && !isEncrypted(row.githubToken)) data.githubToken = encryptSecret(row.githubToken)
+          if (row.kaggleKey && !isEncrypted(row.kaggleKey)) data.kaggleKey = encryptSecret(row.kaggleKey)
+          if (row.adzunaAppKey && !isEncrypted(row.adzunaAppKey)) data.adzunaAppKey = encryptSecret(row.adzunaAppKey)
+          if (Object.keys(data).length > 0) await db.userSettings.update({ where: { id: row.id }, data })
+        }
+      } catch (err) {
+        console.error("[instrumentation] Failed to encrypt stored secrets:", err)
+      }
+    }
+
     try {
       const { reconcileOnStartup } = await import("@/lib/services/research-task")
       await reconcileOnStartup()
     } catch (err) {
       console.error("[instrumentation] Failed to reconcile research tasks on startup:", err)
+    }
+
+    try {
+      const { startAlertScheduler } = await import("@/lib/services/search-alerts")
+      startAlertScheduler()
+    } catch (err) {
+      console.error("[instrumentation] Failed to start the job alerts:", err)
     }
   }
 }

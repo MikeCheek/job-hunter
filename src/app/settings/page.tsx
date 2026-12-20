@@ -1,38 +1,49 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import {
-  Settings,
+import { useState, useEffect, useRef } from "react";
+import { Bell,
   Save,
   TestTube,
   Trash2,
   Download,
+  Upload,
   Plus,
   X,
-  Bell,
   Search,
   Database,
   Zap,
   Link2,
   BookOpen,
-  RotateCcw,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { RuleListEditor } from "@/components/shared/RuleListEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
+import { DEFAULT_CV_RULES, DEFAULT_COVER_LETTER_RULES } from "@/lib/services/latex/rules"
+
+type AiProviderId = "openrouter" | "ollama" | "local-ai-lab";
+
+const PROVIDER_LABELS: Record<AiProviderId, string> = {
+  openrouter: "OpenRouter",
+  ollama: "Ollama (Local)",
+  "local-ai-lab": "Local AI Lab",
+};
 
 interface SettingsData {
-  aiProvider: "openrouter" | "ollama";
+  aiProvider: AiProviderId;
   openrouter: {
     model: string;
   };
   ollama: {
+    baseUrl: string;
+    model: string;
+  };
+  "local-ai-lab": {
     baseUrl: string;
     model: string;
   };
@@ -42,15 +53,25 @@ interface SettingsData {
     defaultLocations: string[];
     excludeKeywords: string[];
     minMatchScore: number;
+    indeedDomain: string;
   };
-  notifications: {
-    emailAlerts: boolean;
-    alertFrequency: "daily" | "weekly" | "realtime";
+  alerts: {
+    enabled: boolean;
+    frequency: string;
+    emailConfigured: boolean;
+    followUps: boolean;
   };
   integrations: {
+    // Secret inputs always start empty: the server never sends stored
+    // secrets back, only whether they're set.
     githubToken: string;
+    githubTokenSet: boolean;
     kaggleUsername: string;
     kaggleKey: string;
+    kaggleKeySet: boolean;
+    adzunaAppId: string;
+    adzunaAppKey: string;
+    adzunaAppKeySet: boolean;
   };
   contentRules: {
     cv: string[];
@@ -58,21 +79,21 @@ interface SettingsData {
   };
 }
 
-const DEFAULT_CV_RULES = [
-  "Maximum 1 page",
-  "No text overflow — content must fit cleanly within the page",
-  "Include at most 3 of the most relevant projects",
-  "Always include education and work experience sections",
-  "Highlight experience and skills tailored to the specific position being applied for",
-  "List skills most relevant to the position first, then other skills",
-  "Include a brief mention of soft skills and personal interests",
-];
+const ALERT_FREQUENCIES = { daily: "Every day", weekly: "Every week" };
 
-const DEFAULT_COVER_LETTER_RULES = [
-  "Maximum 1 page",
-  "No text overflow — content must fit cleanly within the page",
-  "Tailor the tone and content to the specific position and company",
-  "Reference specific, genuine connections between the candidate's background and the role — avoid generic phrasing",
+const INDEED_COUNTRIES = [
+  { domain: "www.indeed.com", label: "United States (indeed.com)" },
+  { domain: "it.indeed.com", label: "Italy (it.indeed.com)" },
+  { domain: "uk.indeed.com", label: "United Kingdom (uk.indeed.com)" },
+  { domain: "de.indeed.com", label: "Germany (de.indeed.com)" },
+  { domain: "fr.indeed.com", label: "France (fr.indeed.com)" },
+  { domain: "es.indeed.com", label: "Spain (es.indeed.com)" },
+  { domain: "nl.indeed.com", label: "Netherlands (nl.indeed.com)" },
+  { domain: "ch.indeed.com", label: "Switzerland (ch.indeed.com)" },
+  { domain: "ie.indeed.com", label: "Ireland (ie.indeed.com)" },
+  { domain: "ca.indeed.com", label: "Canada (ca.indeed.com)" },
+  { domain: "au.indeed.com", label: "Australia (au.indeed.com)" },
+  { domain: "in.indeed.com", label: "India (in.indeed.com)" },
 ];
 
 export default function SettingsPage() {
@@ -80,21 +101,25 @@ export default function SettingsPage() {
     aiProvider: "openrouter",
     openrouter: { model: "" },
     ollama: { baseUrl: "", model: "" },
+    "local-ai-lab": { baseUrl: "", model: "" },
     temperature: 0.7,
     searchPreferences: {
       defaultKeywords: [],
       defaultLocations: [],
       excludeKeywords: [],
       minMatchScore: 50,
+      indeedDomain: "www.indeed.com",
     },
-    notifications: {
-      emailAlerts: false,
-      alertFrequency: "daily",
-    },
+    alerts: { enabled: false, frequency: "daily", emailConfigured: false, followUps: true },
     integrations: {
       githubToken: "",
+      githubTokenSet: false,
       kaggleUsername: "",
       kaggleKey: "",
+      kaggleKeySet: false,
+      adzunaAppId: "",
+      adzunaAppKey: "",
+      adzunaAppKeySet: false,
     },
     contentRules: {
       cv: [...DEFAULT_CV_RULES],
@@ -104,9 +129,12 @@ export default function SettingsPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState<"openrouter" | "ollama" | null>(null);
+  const [testing, setTesting] = useState<AiProviderId | null>(null);
   const [tagInput, setTagInput] = useState({ keywords: "", locations: "", exclude: "" });
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const backupInput = useRef<HTMLInputElement>(null);
+  const [backupFile, setBackupFile] = useState<File | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [freeModels, setFreeModels] = useState<Array<{ id: string; name: string }>>([
     // Minimal fallback shown only if the live fetch below fails — kept
     // small since any hardcoded list here will eventually go stale the
@@ -150,21 +178,33 @@ export default function SettingsPage() {
               baseUrl: data.ollamaBaseUrl ?? prev.ollama.baseUrl,
               model: data.ollamaModel ?? prev.ollama.model,
             },
+            "local-ai-lab": {
+              baseUrl: data.localAiBaseUrl ?? prev["local-ai-lab"].baseUrl,
+              model: data.localAiModel ?? prev["local-ai-lab"].model,
+            },
             temperature: data.temperature ?? prev.temperature,
             searchPreferences: {
               defaultKeywords: data.defaultKeywords ?? prev.searchPreferences.defaultKeywords,
               defaultLocations: data.defaultLocations ?? prev.searchPreferences.defaultLocations,
               excludeKeywords: data.excludeKeywords ?? prev.searchPreferences.excludeKeywords,
               minMatchScore: data.minMatchScore ?? prev.searchPreferences.minMatchScore,
+              indeedDomain: data.indeedDomain ?? prev.searchPreferences.indeedDomain,
             },
-            notifications: {
-              emailAlerts: data.emailAlerts ?? prev.notifications.emailAlerts,
-              alertFrequency: data.alertFrequency ?? prev.notifications.alertFrequency,
+            alerts: {
+              enabled: Boolean(data.emailAlerts),
+              frequency: data.alertFrequency === "weekly" ? "weekly" : "daily",
+              emailConfigured: Boolean(data.emailConfigured),
+              followUps: data.followUpReminders !== false,
             },
             integrations: {
-              githubToken: data.githubToken ?? prev.integrations.githubToken,
+              githubToken: "",
+              githubTokenSet: Boolean(data.githubTokenSet),
               kaggleUsername: data.kaggleUsername ?? prev.integrations.kaggleUsername,
-              kaggleKey: data.kaggleKey ?? prev.integrations.kaggleKey,
+              kaggleKey: "",
+              kaggleKeySet: Boolean(data.kaggleKeySet),
+              adzunaAppId: data.adzunaAppId ?? "",
+              adzunaAppKey: "",
+              adzunaAppKeySet: Boolean(data.adzunaAppKeySet),
             },
             contentRules: {
               cv: data.cvRules ?? prev.contentRules.cv,
@@ -192,21 +232,47 @@ export default function SettingsPage() {
           openrouterModel: settings.openrouter.model,
           ollamaBaseUrl: settings.ollama.baseUrl,
           ollamaModel: settings.ollama.model,
+          localAiBaseUrl: settings["local-ai-lab"].baseUrl,
+          localAiModel: settings["local-ai-lab"].model,
           temperature: settings.temperature,
           defaultKeywords: settings.searchPreferences.defaultKeywords,
           defaultLocations: settings.searchPreferences.defaultLocations,
           excludeKeywords: settings.searchPreferences.excludeKeywords,
           minMatchScore: settings.searchPreferences.minMatchScore,
-          emailAlerts: settings.notifications.emailAlerts,
-          alertFrequency: settings.notifications.alertFrequency,
-          githubToken: settings.integrations.githubToken,
+          indeedDomain: settings.searchPreferences.indeedDomain,
+          emailAlerts: settings.alerts.enabled,
+          alertFrequency: settings.alerts.frequency,
+          followUpReminders: settings.alerts.followUps,
+          // Empty = keep the stored value; null = clear it.
+          githubToken: settings.integrations.githubTokenSet || settings.integrations.githubToken
+            ? settings.integrations.githubToken
+            : null,
           kaggleUsername: settings.integrations.kaggleUsername,
-          kaggleKey: settings.integrations.kaggleKey,
+          kaggleKey: settings.integrations.kaggleKeySet || settings.integrations.kaggleKey
+            ? settings.integrations.kaggleKey
+            : null,
+          adzunaAppId: settings.integrations.adzunaAppId,
+          adzunaAppKey: settings.integrations.adzunaAppKeySet || settings.integrations.adzunaAppKey
+            ? settings.integrations.adzunaAppKey
+            : null,
           cvRules: settings.contentRules.cv,
           coverLetterRules: settings.contentRules.coverLetter,
         }),
       });
       if (!res.ok) throw new Error("Failed to save settings");
+      const saved = await res.json();
+      setSettings((prev) => ({
+        ...prev,
+        integrations: {
+          ...prev.integrations,
+          githubToken: "",
+          githubTokenSet: Boolean(saved.githubTokenSet),
+          kaggleKey: "",
+          kaggleKeySet: Boolean(saved.kaggleKeySet),
+          adzunaAppKey: "",
+          adzunaAppKeySet: Boolean(saved.adzunaAppKeySet),
+        },
+      }));
       toast.success("Settings saved successfully");
     } catch {
       toast.error("Failed to save settings");
@@ -215,7 +281,7 @@ export default function SettingsPage() {
     }
   };
 
-  const handleTestConnection = async (provider: "openrouter" | "ollama") => {
+  const handleTestConnection = async (provider: AiProviderId) => {
     setTesting(provider);
     try {
       const res = await fetch("/api/settings/test", {
@@ -225,9 +291,9 @@ export default function SettingsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Connection failed");
-      toast.success(`${provider} connection successful`);
+      toast.success(data.message || `${PROVIDER_LABELS[provider]} connection successful`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `${provider} connection failed`);
+      toast.error(err instanceof Error ? err.message : `${PROVIDER_LABELS[provider]} connection failed`);
     } finally {
       setTesting(null);
     }
@@ -291,21 +357,25 @@ export default function SettingsPage() {
     }));
   };
 
-  const handleExportData = async () => {
+  const handleRestore = async () => {
+    if (!backupFile) return;
+    setRestoring(true);
     try {
-      const res = await fetch("/api/settings/export");
-      if (!res.ok) throw new Error("Export failed");
-      const data = await res.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "job-finder-settings.json";
-      link.click();
-      URL.revokeObjectURL(url);
-      toast.success("Data exported successfully");
-    } catch {
-      toast.error("Failed to export data");
+      const res = await fetch("/api/settings/backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: backupFile,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "The backup couldn't be restored");
+      toast.success(`Backup restored: ${data.restored.job} jobs, ${data.restored.application} applications`);
+      // Every page shows data that was just replaced.
+      setTimeout(() => window.location.reload(), 1500);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The backup couldn't be restored");
+      setRestoring(false);
+    } finally {
+      setBackupFile(null);
     }
   };
 
@@ -357,17 +427,21 @@ export default function SettingsPage() {
           <div className="space-y-2">
             <Label>Default Provider</Label>
             <Select
+              items={PROVIDER_LABELS}
               value={settings.aiProvider}
               onValueChange={(v) =>
-                v && setSettings((prev) => ({ ...prev, aiProvider: v as "openrouter" | "ollama" }))
+                v && setSettings((prev) => ({ ...prev, aiProvider: v as AiProviderId }))
               }
             >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="openrouter">OpenRouter</SelectItem>
-                <SelectItem value="ollama">Ollama (Local)</SelectItem>
+                {Object.entries(PROVIDER_LABELS).map(([id, label]) => (
+                  <SelectItem key={id} value={id}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -470,9 +544,11 @@ export default function SettingsPage() {
                   If using docker-compose as provided, this defaults to{" "}
                   <code className="font-mono">http://ollama:11434</code> (the bundled Ollama
                   service) — leave this blank unless you need to override it. Do not use{" "}
-                  <code className="font-mono">localhost</code> here: from inside the app&apos;s
-                  container, that refers to the container itself, not your host machine or the
-                  Ollama service.
+                  <code className="font-mono">localhost</code> or{" "}
+                  <code className="font-mono">127.0.0.1</code> here, even if that&apos;s what
+                  works when you check the endpoint in your own browser: from inside the app&apos;s
+                  own container, both refer to that container itself, not your host machine or
+                  the Ollama service running alongside it.
                 </p>
               </div>
               <div className="space-y-2">
@@ -487,6 +563,58 @@ export default function SettingsPage() {
                   }
                   placeholder="Leave empty to use OLLAMA_MODEL from the environment (e.g. llama3.1)"
                 />
+              </div>
+            </div>
+          )}
+
+          {settings.aiProvider === "local-ai-lab" && (
+            <div className="space-y-4 p-4 border rounded-lg">
+              <h3 className="font-medium">Local AI Lab Configuration</h3>
+              <div className="space-y-2">
+                <Label htmlFor="local-ai-url">Base URL</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="local-ai-url"
+                    value={settings["local-ai-lab"].baseUrl}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        "local-ai-lab": { ...prev["local-ai-lab"], baseUrl: e.target.value },
+                      }))
+                    }
+                    placeholder="http://localhost:3500/v1"
+                  />
+                  <Button
+                    variant="outline"
+                    onClick={() => handleTestConnection("local-ai-lab")}
+                    disabled={testing === "local-ai-lab"}
+                  >
+                    <TestTube className="h-4 w-4 mr-1" />
+                    {testing === "local-ai-lab" ? "Testing..." : "Test"}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Leave empty if Local AI Lab runs on this computer with its usual port. Your profile
+                  and the job postings stay on your machine, and nothing counts against a quota.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="local-ai-model">Model</Label>
+                <Input
+                  id="local-ai-model"
+                  value={settings["local-ai-lab"].model}
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      "local-ai-lab": { ...prev["local-ai-lab"], model: e.target.value },
+                    }))
+                  }
+                  placeholder="Leave empty to use the model running in the Lab"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Requests run one at a time and are slower than in the cloud: a search that analyzes
+                  several jobs can take some minutes. Choose the model and its context size in the Lab.
+                </p>
               </div>
             </div>
           )}
@@ -522,8 +650,8 @@ export default function SettingsPage() {
             Integrations
           </CardTitle>
           <CardDescription>
-            Credentials for syncing GitHub and Kaggle from your Profile page — configuring these
-            here means you don&apos;t need to edit docker-compose or .env files.
+            Keys for syncing GitHub and Kaggle from your Profile page and for searching Adzuna —
+            configuring these here means you don&apos;t need to edit docker-compose or .env files.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -538,8 +666,22 @@ export default function SettingsPage() {
                   integrations: { ...prev.integrations, githubToken: e.target.value },
                 }))
               }
-              placeholder="ghp_..."
+              placeholder={settings.integrations.githubTokenSet ? "Saved — leave blank to keep" : "ghp_..."}
             />
+            {settings.integrations.githubTokenSet && (
+              <button
+                type="button"
+                className="self-start text-xs text-muted-foreground underline hover:text-foreground"
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    integrations: { ...prev.integrations, githubToken: "", githubTokenSet: false },
+                  }))
+                }
+              >
+                Remove saved token (on save)
+              </button>
+            )}
             <p className="text-xs text-muted-foreground">
               A personal access token lets sync detect your username automatically (no need to
               type it) and raises GitHub&apos;s API rate limit. Create one at{" "}
@@ -571,14 +713,80 @@ export default function SettingsPage() {
                     integrations: { ...prev.integrations, kaggleKey: e.target.value },
                   }))
                 }
-                placeholder="Kaggle API key"
+                placeholder={settings.integrations.kaggleKeySet ? "Saved — leave blank to keep" : "Kaggle API key"}
               />
+              {settings.integrations.kaggleKeySet && (
+                <button
+                  type="button"
+                  className="self-start text-xs text-muted-foreground underline hover:text-foreground"
+                  onClick={() =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      integrations: { ...prev.integrations, kaggleKey: "", kaggleKeySet: false },
+                    }))
+                  }
+                >
+                  Remove saved key (on save)
+                </button>
+              )}
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
             Kaggle&apos;s API requires both a username and key together — that&apos;s inherent to
             how Kaggle authenticates, unlike GitHub&apos;s single token. Get both from{" "}
             kaggle.com/settings under &quot;API&quot;.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="adzuna-id">Adzuna Application ID</Label>
+              <Input
+                id="adzuna-id"
+                value={settings.integrations.adzunaAppId}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    integrations: { ...prev.integrations, adzunaAppId: e.target.value },
+                  }))
+                }
+                placeholder="e.g. 1a2b3c4d"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="adzuna-key">Adzuna Application Key</Label>
+              <Input
+                id="adzuna-key"
+                type="password"
+                value={settings.integrations.adzunaAppKey}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    integrations: { ...prev.integrations, adzunaAppKey: e.target.value },
+                  }))
+                }
+                placeholder={settings.integrations.adzunaAppKeySet ? "Saved — leave blank to keep" : "Adzuna key"}
+              />
+              {settings.integrations.adzunaAppKeySet && (
+                <button
+                  type="button"
+                  className="self-start text-xs text-muted-foreground underline hover:text-foreground"
+                  onClick={() =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      integrations: { ...prev.integrations, adzunaAppKey: "", adzunaAppKeySet: false },
+                    }))
+                  }
+                >
+                  Remove saved key (on save)
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {"Adds Adzuna to the sources you can search. Register for free at "}
+            <a href="https://developer.adzuna.com/signup" target="_blank" rel="noopener noreferrer" className="underline">
+              developer.adzuna.com
+            </a>
+            {"; your limits are shown in your account there."}
           </p>
         </CardContent>
       </Card>
@@ -624,7 +832,11 @@ export default function SettingsPage() {
             <Search className="h-5 w-5" />
             Search Preferences
           </CardTitle>
-          <CardDescription>Set default search parameters for job hunting</CardDescription>
+          <CardDescription>
+            Default keywords and locations pre-fill the search bar on the Jobs page. Jobs whose
+            title contains an excluded keyword are skipped by searches. The minimum match score is
+            the default score filter on the Jobs list (jobs not analyzed yet are always shown).
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <TagInput
@@ -634,7 +846,7 @@ export default function SettingsPage() {
             onInputChange={(v) => setTagInput((prev) => ({ ...prev, keywords: v }))}
             onAdd={(v) => addTag("defaultKeywords", v)}
             onRemove={(i) => removeTag("defaultKeywords", i)}
-            placeholder="e.g., React, TypeScript, Remote"
+            placeholder="e.g., React developer, ML engineer"
           />
 
           <TagInput
@@ -654,8 +866,34 @@ export default function SettingsPage() {
             onInputChange={(v) => setTagInput((prev) => ({ ...prev, exclude: v }))}
             onAdd={(v) => addTag("excludeKeywords", v)}
             onRemove={(i) => removeTag("excludeKeywords", i)}
-            placeholder="e.g., Senior, Lead, Manager"
+            placeholder="e.g., Sales, Intern, Manager"
           />
+
+          <div className="space-y-2">
+            <Label>Indeed country</Label>
+            <Select
+              value={settings.searchPreferences.indeedDomain}
+              onValueChange={(v) =>
+                v &&
+                setSettings((prev) => ({
+                  ...prev,
+                  searchPreferences: { ...prev.searchPreferences, indeedDomain: v },
+                }))
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {INDEED_COUNTRIES.map((c) => (
+                  <SelectItem key={c.domain} value={c.domain}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Used when a place doesn&apos;t say its country. Otherwise the results link to each country&apos;s own Indeed.</p>
+          </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -693,50 +931,59 @@ export default function SettingsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Bell className="h-5 w-5" />
-            Notification Settings
+            Alerts &amp; Reminders
           </CardTitle>
-          <CardDescription>Configure how you receive job alerts</CardDescription>
+          <CardDescription>
+            Looks for new jobs with your saved searches, and reminds you to follow up on your applications.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>Email Alerts</Label>
-              <p className="text-sm text-muted-foreground">Receive email notifications for new jobs</p>
-            </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="job-alerts">Look for new jobs automatically</Label>
             <Switch
-              checked={settings.notifications.emailAlerts}
-              onCheckedChange={(checked) =>
-                setSettings((prev) => ({
-                  ...prev,
-                  notifications: { ...prev.notifications, emailAlerts: checked },
-                }))
-              }
+              id="job-alerts"
+              checked={settings.alerts.enabled}
+              onCheckedChange={(enabled) => setSettings((prev) => ({ ...prev, alerts: { ...prev.alerts, enabled } }))}
             />
           </div>
-
-          <Separator />
-
           <div className="space-y-2">
-            <Label>Alert Frequency</Label>
+            <Label>How often</Label>
             <Select
-              value={settings.notifications.alertFrequency}
-              onValueChange={(v) =>
-                v && setSettings((prev) => ({
-                  ...prev,
-                  notifications: { ...prev.notifications, alertFrequency: v as "daily" | "weekly" | "realtime" },
-                }))
-              }
+              items={ALERT_FREQUENCIES}
+              value={settings.alerts.frequency}
+              onValueChange={(v) => v && setSettings((prev) => ({ ...prev, alerts: { ...prev.alerts, frequency: v } }))}
+              disabled={!settings.alerts.enabled}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="How often">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="realtime">Real-time</SelectItem>
-                <SelectItem value="daily">Daily Digest</SelectItem>
-                <SelectItem value="weekly">Weekly Summary</SelectItem>
+                {Object.entries(ALERT_FREQUENCIES).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
+          <p className="text-xs text-muted-foreground">
+            {"Searches run only while the app is running. "}
+            New jobs scored below your minimum match score are skipped.
+          </p>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="follow-up-reminders">Remind me on an application&apos;s follow-up date</Label>
+            <Switch
+              id="follow-up-reminders"
+              checked={settings.alerts.followUps}
+              onCheckedChange={(followUps) => setSettings((prev) => ({ ...prev, alerts: { ...prev.alerts, followUps } }))}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Alerts and reminders appear in the notifications
+            {settings.alerts.emailConfigured
+              ? " and are sent by email."
+              : ". To get them by email too, set SMTP_HOST and the other mail settings in the .env file."}
+          </p>
         </CardContent>
       </Card>
 
@@ -746,14 +993,32 @@ export default function SettingsPage() {
             <Database className="h-5 w-5" />
             Data Management
           </CardTitle>
-          <CardDescription>Export or clear your data</CardDescription>
+          <CardDescription>
+            A backup has everything in one file: profile, jobs and scores, applications, companies, CVs, cover letters and settings.
+            Keys and tokens are left out. Keep it private.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={handleExportData}>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" render={<a href="/api/settings/backup" download />} nativeButton={false}>
               <Download className="h-4 w-4 mr-2" />
-              Export Profile Data
+              Download Backup
             </Button>
+            <Button variant="outline" onClick={() => backupInput.current?.click()} disabled={restoring}>
+              <Upload className="h-4 w-4 mr-2" />
+              {restoring ? "Restoring..." : "Restore Backup"}
+            </Button>
+            <input
+              ref={backupInput}
+              type="file"
+              accept="application/json,.json"
+              aria-label="Backup file"
+              className="hidden"
+              onChange={(e) => {
+                setBackupFile(e.target.files?.[0] ?? null);
+                e.target.value = "";
+              }}
+            />
             <Button
               variant="destructive"
               onClick={() => setShowClearConfirm(true)}
@@ -762,6 +1027,22 @@ export default function SettingsPage() {
               Clear All Data
             </Button>
           </div>
+
+          {backupFile && (
+            <div className="p-4 border border-destructive rounded-lg bg-destructive/10">
+              <p className="text-sm font-medium text-destructive mb-3">
+                {`Everything in the app now is replaced with what's in ${backupFile.name}. This can't be undone: download a backup first if you might need it.`}
+              </p>
+              <div className="flex gap-2">
+                <Button variant="destructive" size="sm" onClick={handleRestore} disabled={restoring}>
+                  Yes, replace everything
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setBackupFile(null)} disabled={restoring}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
 
           {showClearConfirm && (
             <div className="p-4 border border-destructive rounded-lg bg-destructive/10">
@@ -780,83 +1061,6 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
-    </div>
-  );
-}
-
-function RuleListEditor({
-  label,
-  rules,
-  input,
-  onInputChange,
-  onAdd,
-  onRemove,
-  onReset,
-  placeholder,
-}: {
-  label: string;
-  rules: string[];
-  input: string;
-  onInputChange: (value: string) => void;
-  onAdd: (value: string) => void;
-  onRemove: (index: number) => void;
-  onReset: () => void;
-  placeholder: string;
-}) {
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      onAdd(input);
-    }
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <Label>{label}</Label>
-        <Button type="button" variant="ghost" size="sm" onClick={onReset} className="h-auto py-1 text-xs">
-          <RotateCcw className="h-3 w-3" />
-          Reset to default
-        </Button>
-      </div>
-      {rules.length > 0 && (
-        <ul className="space-y-1.5">
-          {rules.map((rule, index) => (
-            <li
-              key={index}
-              className="flex items-start justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm"
-            >
-              <span className="flex-1">{rule}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-5 w-5 shrink-0 p-0"
-                onClick={() => onRemove(index)}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex gap-2">
-        <Input
-          value={input}
-          onChange={(e) => onInputChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          onClick={() => onAdd(input)}
-          disabled={!input.trim()}
-        >
-          <Plus className="h-4 w-4" />
-        </Button>
-      </div>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Experience } from "@prisma/client"
 
-function serializeExperience(exp: any) {
+function serializeExperience(exp: Experience) {
   return {
     ...exp,
     startDate: exp.startDate ? new Date(exp.startDate).toISOString() : null,
@@ -21,8 +22,8 @@ export async function GET() {
     })
 
     return NextResponse.json(experiences.map(serializeExperience))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch experiences" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch experiences" }, { status: 500 })
   }
 }
 
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json(serializeExperience(experience))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to create experience" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to create experience" }, { status: 500 })
   }
 }

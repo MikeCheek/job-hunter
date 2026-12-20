@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Prisma, ApplicationStatus } from "@prisma/client"
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
-    const where: any = {}
+    const where: Prisma.ApplicationWhereInput = {}
 
     const status = searchParams.get("status")
     if (status) {
-      where.status = status
+      where.status = status as ApplicationStatus
     }
 
     const search = searchParams.get("search")
@@ -23,9 +24,10 @@ export async function GET(req: NextRequest) {
     const dateFrom = searchParams.get("dateFrom")
     const dateTo = searchParams.get("dateTo")
     if (dateFrom || dateTo) {
-      where.createdAt = {}
-      if (dateFrom) where.createdAt.gte = new Date(dateFrom)
-      if (dateTo) where.createdAt.lte = new Date(dateTo)
+      where.createdAt = {
+        ...(dateFrom && { gte: new Date(dateFrom) }),
+        ...(dateTo && { lte: new Date(dateTo) }),
+      }
     }
 
     const hasCv = searchParams.get("hasCv")
@@ -55,8 +57,8 @@ export async function GET(req: NextRequest) {
     })
 
     return NextResponse.json(applications)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch applications" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch applications" }, { status: 500 })
   }
 }
 
@@ -71,6 +73,16 @@ export async function POST(req: NextRequest) {
     const job = await db.job.findUnique({ where: { id: body.jobId } })
     if (!job) {
       return NextResponse.json({ error: "Job not found" }, { status: 404 })
+    }
+
+    // One application per job: a second one would split notes, documents
+    // and pipeline progress across two records.
+    const existing = await db.application.findFirst({ where: { jobId: body.jobId }, select: { id: true } })
+    if (existing) {
+      return NextResponse.json(
+        { error: "You already have an application for this job", existingId: existing.id },
+        { status: 409 }
+      )
     }
 
     const application = await db.application.create({
@@ -91,7 +103,7 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json(application)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to create application" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to create application" }, { status: 500 })
   }
 }

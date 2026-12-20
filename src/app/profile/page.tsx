@@ -16,9 +16,10 @@ import type { ExtractedProfile } from "@/lib/ai/schemas/extracted-profile"
 
 export default function ProfilePage() {
   const [loading, setLoading] = useState(true)
-  const [importedData, setImportedData] = useState<ExtractedProfile | null>(null)
-  const [profileData, setProfileData] = useState<Record<string, any> | null>(null)
+  const [profileData, setProfileData] = useState<Record<string, unknown> | null>(null)
   const [activeTab, setActiveTab] = useState("basic")
+  // Each tab loads its own data when it mounts; a new key makes them reload.
+  const [importCount, setImportCount] = useState(0)
 
   async function refreshProfile() {
     try {
@@ -40,115 +41,95 @@ export default function ProfilePage() {
   }, [])
 
   async function handleImport(data: ExtractedProfile) {
-    try {
-      const profileRes = await fetch("/api/profile")
-      const profile = profileRes.ok ? await profileRes.json() : null
-
-      const profilePayload: Record<string, any> = {}
-      if (data.firstName) profilePayload.firstName = data.firstName
-      if (data.lastName) profilePayload.lastName = data.lastName
-      if (data.email) profilePayload.email = data.email
-      if (data.phone) profilePayload.phone = data.phone
-      if (data.location) profilePayload.location = data.location
-      if (data.summary) profilePayload.summary = data.summary
-      if (data.linkedinUrl) profilePayload.linkedinUrl = data.linkedinUrl
-      if (data.githubUrl) profilePayload.githubUrl = data.githubUrl
-      if (data.portfolioUrl) profilePayload.portfolioUrl = data.portfolioUrl
-
-      if (Object.keys(profilePayload).length > 0) {
-        await fetch("/api/profile", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(profilePayload),
-        })
-      }
-
-      for (const skill of data.skills) {
-        await fetch("/api/profile/skills", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(skill),
-        })
-      }
-
-      for (const exp of data.experiences) {
-        const payload: Record<string, any> = {
-          company: exp.company,
-          position: exp.position,
-          location: exp.location || null,
-          description: exp.description || null,
-          current: exp.current || false,
-          achievements: exp.achievements || [],
-        }
-        if (exp.startDate) {
-          try { payload.startDate = new Date(exp.startDate).toISOString() } catch {}
-        }
-        if (exp.endDate) {
-          try { payload.endDate = new Date(exp.endDate).toISOString() } catch {}
-        }
-        await fetch("/api/profile/experience", {
-          method: "POST",
+    const failed: string[] = []
+    async function save(what: string, url: string, payload: Record<string, unknown>, method = "POST") {
+      try {
+        const res = await fetch(url, {
+          method,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         })
+        // 409: the skill is already there.
+        if (!res.ok && res.status !== 409) failed.push(what)
+      } catch {
+        failed.push(what)
       }
-
-      for (const edu of data.education) {
-        const payload: Record<string, any> = {
-          institution: edu.institution,
-          degree: edu.degree,
-          field: edu.field || null,
-          gpa: edu.gpa || null,
-          description: edu.description || null,
-        }
-        if (edu.startDate) {
-          try { payload.startDate = new Date(edu.startDate).toISOString() } catch {}
-        }
-        if (edu.endDate) {
-          try { payload.endDate = new Date(edu.endDate).toISOString() } catch {}
-        }
-        await fetch("/api/profile/education", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        })
-      }
-
-      for (const proj of data.projects) {
-        await fetch("/api/profile/projects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: proj.name,
-            description: proj.description || null,
-            url: proj.url || null,
-            technologies: proj.technologies || [],
-            highlights: proj.highlights || [],
-          }),
-        })
-      }
-
-      for (const cert of data.certifications) {
-        const payload: Record<string, any> = {
-          name: cert.name,
-          issuer: cert.issuer || null,
-          url: cert.url || null,
-        }
-        if (cert.date) {
-          try { payload.date = new Date(cert.date).toISOString() } catch {}
-        }
-        await fetch("/api/profile/certifications", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        })
-      }
-
-      setImportedData(data)
-      window.location.reload()
-    } catch (err) {
-      console.error("Import save error:", err)
     }
+    const iso = (value: string) => {
+      const date = new Date(value)
+      return value && !Number.isNaN(date.getTime()) ? date.toISOString() : undefined
+    }
+    // The profile needs a start date, and one must not be made up.
+    const undated = (item: { startDate: string }) => !iso(item.startDate)
+
+    const basic = Object.fromEntries(
+      (
+        ["firstName", "lastName", "email", "phone", "location", "summary", "linkedinUrl", "githubUrl", "portfolioUrl"] as const
+      ).flatMap((key) => (data[key] ? [[key, data[key]]] : []))
+    )
+    if (Object.keys(basic).length > 0) await save("your basic information", "/api/profile", basic, "PUT")
+
+    for (const skill of data.skills) await save(skill.name, "/api/profile/skills", skill)
+
+    for (const exp of data.experiences) {
+      const what = `${exp.position} at ${exp.company}`
+      if (undated(exp)) {
+        failed.push(`${what} (no start date)`)
+        continue
+      }
+      await save(what, "/api/profile/experience", {
+        company: exp.company,
+        position: exp.position,
+        location: exp.location || null,
+        description: exp.description || null,
+        current: exp.current || false,
+        achievements: exp.achievements,
+        startDate: iso(exp.startDate),
+        endDate: iso(exp.endDate),
+      })
+    }
+
+    for (const edu of data.education) {
+      const what = `${edu.degree}, ${edu.institution}`
+      // Many CVs only give the year a degree was finished.
+      const startDate = iso(edu.startDate) ?? iso(edu.endDate)
+      if (!startDate) {
+        failed.push(`${what} (no dates)`)
+        continue
+      }
+      await save(what, "/api/profile/education", {
+        institution: edu.institution,
+        degree: edu.degree,
+        field: edu.field || null,
+        gpa: edu.gpa || null,
+        description: edu.description || null,
+        startDate,
+        endDate: iso(edu.endDate),
+      })
+    }
+
+    for (const proj of data.projects) {
+      await save(proj.name, "/api/profile/projects", {
+        name: proj.name,
+        description: proj.description || null,
+        url: proj.url || null,
+        technologies: proj.technologies,
+        highlights: proj.highlights,
+      })
+    }
+
+    for (const cert of data.certifications) {
+      await save(cert.name, "/api/profile/certifications", {
+        name: cert.name,
+        issuer: cert.issuer || null,
+        url: cert.url || null,
+        date: iso(cert.date),
+      })
+    }
+
+    await refreshProfile()
+    setImportCount((count) => count + 1)
+    return failed
   }
 
   if (loading) {
@@ -160,7 +141,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <div>
         <p className="text-sm text-muted-foreground">
           Manage your profile information, skills, and external integrations.
@@ -172,12 +153,14 @@ export default function ProfilePage() {
       <ProfileCompletionCard data={profileData} onNavigateToTab={setActiveTab} />
 
       <Tabs
+        key={importCount}
         value={activeTab}
         onValueChange={(v) => {
           if (v) setActiveTab(v)
           refreshProfile()
         }}
       >
+        <div className="-mx-4 overflow-x-auto px-4 pb-1.5 sm:mx-0 sm:px-0">
         <TabsList variant="line">
           <TabsTrigger value="basic">Basic Info</TabsTrigger>
           <TabsTrigger value="skills">Skills</TabsTrigger>
@@ -187,6 +170,7 @@ export default function ProfilePage() {
           <TabsTrigger value="certifications">Certifications</TabsTrigger>
           <TabsTrigger value="sync">External Sync</TabsTrigger>
         </TabsList>
+        </div>
 
         <TabsContent value="basic">
           <ProfileForm />

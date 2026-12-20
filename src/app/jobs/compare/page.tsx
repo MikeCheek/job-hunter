@@ -5,7 +5,7 @@ import { JobComparator } from "@/components/jobs/JobComparator"
 
 export default function CompareJobsPage() {
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div>
         <p className="text-sm text-muted-foreground">
           Select two job positions to compare them side by side

@@ -1,8 +1,8 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { GitBranch, Loader2, ChevronDown, Settings2 } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import { GitBranch, Loader2, Settings2 } from "lucide-react"
+import { CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -12,7 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { cn } from "@/lib/utils"
 import Link from "next/link"
 
 interface PipelineSummary {
@@ -59,7 +58,11 @@ export function PipelineSetup({
   }, [currentPipelineId])
 
   useEffect(() => {
-    fetchPipelines()
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchPipelines()
+    })
   }, [fetchPipelines])
 
   async function handleAssign() {

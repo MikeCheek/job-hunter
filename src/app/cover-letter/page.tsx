@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import CoverLetterBuilder from "@/components/cover-letter/CoverLetterBuilder";
 import CoverLetterVersionsList from "@/components/cover-letter/CoverLetterVersionsList";
 
 export default function CoverLetterPage() {
+  const router = useRouter();
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleSaved = () => {
@@ -25,7 +27,7 @@ export default function CoverLetterPage() {
 
       <CoverLetterVersionsList
         refreshKey={refreshKey}
-        onSelect={(id) => (window.location.href = `/cover-letter/${id}`)}
+        onSelect={(id) => router.push(`/cover-letter/${id}`)}
         onDownload={async (id) => {
           window.open(`/api/cover-letter/${id}/download`, "_blank");
         }}

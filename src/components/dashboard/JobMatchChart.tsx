@@ -12,6 +12,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface Job {
   analysis?: {
@@ -49,7 +50,7 @@ export function JobMatchChart() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch("/api/jobs")
+        const res = await sharedFetch("/api/jobs")
         if (!res.ok) throw new Error("Failed")
         const jobs: Job[] = await res.json()
         setData(groupByScore(jobs))

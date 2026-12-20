@@ -3,8 +3,12 @@ import { db } from "@/lib/db"
 import { AiService } from "@/lib/ai"
 import { extractedProfileSchema, type ExtractedProfile } from "@/lib/ai/schemas/extracted-profile"
 import { buildProfileExtractionPrompt } from "@/lib/ai/prompts/profile-extraction"
+import { extractJsonFromAiResponse } from "@/lib/ai/json-extraction"
+import { verifyImportedProfile } from "@/lib/services/verify-import"
 import axios from "axios"
 import path from "path"
+import os from "os"
+import { existsSync } from "fs"
 
 // Tesseract.js only OCRs raster images — it has no PDF parser of its own.
 // So a PDF (especially a scanned/image-based one, which is exactly the
@@ -71,7 +75,16 @@ async function ocrPdf(buffer: Buffer): Promise<string> {
   }
 
   const Tesseract = await import("tesseract.js")
-  const worker = await Tesseract.createWorker("eng")
+  // cachePath: the language data is cached in the temp dir rather than the
+  // app's working directory, which isn't writable for the non-root container user.
+  // langPath: the English model ships with the app (@tesseract.js-data/eng)
+  // instead of being downloaded from a CDN on first use, so CV import works
+  // offline. Falls back to the CDN if the package is missing.
+  const localLangPath = path.join(process.cwd(), "node_modules/@tesseract.js-data/eng/4.0.0_best_int")
+  const worker = await Tesseract.createWorker("eng", undefined, {
+    cachePath: os.tmpdir(),
+    ...(existsSync(localLangPath) && { langPath: localLangPath }),
+  })
   try {
     const pageTexts: string[] = []
     for (const pageImage of pageImages) {
@@ -107,7 +120,7 @@ function normalizeExtracted(data: ExtractedProfile): ExtractedProfile {
     ...s,
     name: s.name.trim(),
     category: skillCategories.includes(s.category || "") ? s.category : "Other",
-    proficiency: s.proficiency && s.proficiency >= 1 && s.proficiency <= 5 ? s.proficiency : 3,
+    proficiency: s.proficiency && s.proficiency >= 1 && s.proficiency <= 5 ? Math.round(s.proficiency) : null,
   }))
 
   const seen = new Set<string>()
@@ -150,14 +163,14 @@ function normalizeExtracted(data: ExtractedProfile): ExtractedProfile {
 
   return {
     ...data,
-    firstName: data.firstName.trim(),
-    lastName: data.lastName.trim(),
+    firstName: normalizeName(data.firstName),
+    lastName: normalizeName(data.lastName),
     email: data.email.trim().toLowerCase(),
     phone: data.phone.trim(),
     location: data.location.trim(),
     summary: data.summary.trim(),
-    linkedinUrl: normalizeUrl(data.linkedinUrl),
-    githubUrl: normalizeUrl(data.githubUrl),
+    linkedinUrl: normalizeUrl(data.linkedinUrl, "linkedin.com/in/"),
+    githubUrl: normalizeUrl(data.githubUrl, "github.com/"),
     portfolioUrl: normalizeUrl(data.portfolioUrl),
     skills: uniqueSkills,
     experiences,
@@ -167,13 +180,20 @@ function normalizeExtracted(data: ExtractedProfile): ExtractedProfile {
   }
 }
 
-function normalizeUrl(url: string): string {
+// CVs often write the name in capitals.
+function normalizeName(name: string): string {
+  const trimmed = name.trim()
+  return trimmed.length > 3 && trimmed === trimmed.toUpperCase()
+    ? trimmed.toLowerCase().replace(/(?<=^|[\s'’-])\p{L}/gu, (letter) => letter.toUpperCase())
+    : trimmed
+}
+
+// A CV may give only the username of a known site.
+function normalizeUrl(value: string, site?: string): string {
+  const url = value.trim()
   if (!url) return ""
-  url = url.trim()
-  if (url && !url.startsWith("http")) {
-    url = "https://" + url
-  }
-  return url
+  if (site && /^@?[\w-]+$/.test(url)) return `https://${site}${url.replace("@", "")}`
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`
 }
 
 export async function POST(req: NextRequest) {
@@ -208,13 +228,14 @@ export async function POST(req: NextRequest) {
       const pdfBuffer = Buffer.from(arrayBuffer)
 
       try {
-        const pdfParse = await import("pdf-parse")
-        const PDFParser = (pdfParse as any).PDFParse || (pdfParse as any).default
-        const parser = new PDFParser(new Uint8Array(pdfBuffer))
-        await parser.load()
-        const result = await parser.getText()
-        cvText = result?.text || ""
-        parser.destroy()
+        const { PDFParse } = await import("pdf-parse")
+        const parser = new PDFParse({ data: new Uint8Array(pdfBuffer) })
+        try {
+          const result = await parser.getText()
+          cvText = result?.text || ""
+        } finally {
+          await parser.destroy()
+        }
       } catch {
         // pdf-parse failed, will fall through to OCR
       }
@@ -223,8 +244,8 @@ export async function POST(req: NextRequest) {
         console.log("PDF text extraction insufficient, falling back to OCR...")
         try {
           cvText = await ocrPdf(pdfBuffer)
-        } catch (ocrError: any) {
-          console.error("OCR failed:", ocrError.message)
+        } catch (ocrError) {
+          console.error("OCR failed:", ocrError instanceof Error ? ocrError.message : ocrError)
           return NextResponse.json(
             { error: "Could not extract text from PDF via text extraction or OCR. The file may be corrupted or empty." },
             { status: 400 }
@@ -249,51 +270,48 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const profile = await db.profile.findFirst()
-    const settings = profile
-      ? await db.userSettings.findUnique({ where: { profileId: profile.id } })
-      : null
-
+    const settings = await db.userSettings.findFirst()
     const provider = settings?.defaultAiProvider ?? "openrouter"
-    const ollamaModel = settings?.ollamaModel || process.env.OLLAMA_MODEL || "llama3.1"
-    const ollamaBaseUrl = settings?.ollamaBaseUrl || process.env.OLLAMA_BASE_URL || "http://localhost:11434"
-    const detectedModel =
-      provider === "ollama"
-        ? await detectBestOllamaModel(ollamaBaseUrl)
-        : ollamaModel
-    const useModel = ollamaModel === "llama3.1" && detectedModel !== "llama3.1" ? detectedModel : ollamaModel
+    // Only auto-pick an installed Ollama model when none is configured at
+    // all — an explicitly chosen model (in Settings or OLLAMA_MODEL) is
+    // always respected.
+    let ollamaModel = settings?.ollamaModel || process.env.OLLAMA_MODEL || null
+    if (provider === "ollama" && !ollamaModel) {
+      ollamaModel = await detectBestOllamaModel(
+        settings?.ollamaBaseUrl || process.env.OLLAMA_BASE_URL || "http://localhost:11434"
+      )
+    }
 
     const aiService = new AiService({
       defaultAiProvider: provider,
-      openrouterApiKey: settings?.openrouterApiKey ?? null,
       openrouterModel: settings?.openrouterModel ?? null,
       ollamaBaseUrl: settings?.ollamaBaseUrl ?? null,
-      ollamaModel: useModel,
+      ollamaModel,
+      localAiBaseUrl: settings?.localAiBaseUrl ?? null,
+      localAiModel: settings?.localAiModel ?? null,
       temperature: settings?.temperature ?? 0.7,
-    } as any)
+    })
 
     const prompt = buildProfileExtractionPrompt(cvText)
-    const response = await (aiService as any).callProvider(
+    const response = await aiService.generateRaw(
       prompt,
-      "You are an expert CV parser and career advisor. Always respond with valid JSON only. Never add commentary.",
-      0.2,
+      "You copy data from CVs into JSON without changing or adding anything. Respond directly with the JSON object only — no chain-of-thought, no extended reasoning.",
+      undefined,
       16384
     )
 
-    const jsonMatch = response.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/)
-    const jsonStr = jsonMatch
-      ? jsonMatch[1].trim()
-      : response.match(/\{[\s\S]*\}/)?.[0] ?? response.trim()
+    const jsonStr = extractJsonFromAiResponse(response)
 
     const raw = JSON.parse(jsonStr)
     const extracted = extractedProfileSchema.parse(raw)
-    const normalized = normalizeExtracted(extracted)
+    const { profile, removed } = verifyImportedProfile(normalizeExtracted(extracted), cvText)
+    if (removed.length > 0) console.log(`[cv-import] Left out ${removed.length} item(s) not found in the CV`)
 
-    return NextResponse.json(normalized)
-  } catch (error: any) {
+    return NextResponse.json({ ...profile, removed })
+  } catch (error) {
     console.error("CV import error:", error)
     return NextResponse.json(
-      { error: `Failed to parse CV: ${error.message || "Unknown error"}` },
+      { error: `Failed to parse CV: ${error instanceof Error ? error.message : "Unknown error"}` },
       { status: 400 }
     )
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { decryptSecret } from "@/lib/secrets"
 import { KaggleSync } from "@/lib/services/profile-sync/kaggle"
 
 export async function POST(req: NextRequest) {
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
     const kaggleSync = new KaggleSync()
     const data = await kaggleSync.fetchProfile(username, {
       username: settings?.kaggleUsername || undefined,
-      key: settings?.kaggleKey || undefined,
+      key: decryptSecret(settings?.kaggleKey) || undefined,
     })
 
     const allItems = [...data.notebooks, ...data.datasets, ...data.competitions]

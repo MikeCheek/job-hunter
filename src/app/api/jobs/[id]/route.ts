@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { normalizeCurrency, normalizePeriod } from "@/lib/salary"
 
 export async function GET(
   req: NextRequest,
@@ -18,8 +19,8 @@ export async function GET(
     }
 
     return NextResponse.json(job)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch job" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch job" }, { status: 500 })
   }
 }
 
@@ -47,10 +48,12 @@ export async function PUT(
         ...(body.responsibilities !== undefined && { responsibilities: body.responsibilities }),
         ...(body.salaryMin !== undefined && { salaryMin: body.salaryMin }),
         ...(body.salaryMax !== undefined && { salaryMax: body.salaryMax }),
-        ...(body.currency !== undefined && { currency: body.currency }),
+        ...(body.currency !== undefined && { currency: normalizeCurrency(body.currency) }),
+        ...(body.salaryPeriod !== undefined && { salaryPeriod: normalizePeriod(body.salaryPeriod) }),
         ...(body.jobType !== undefined && { jobType: body.jobType }),
         ...(body.remote !== undefined && { remote: body.remote }),
         ...(body.starred !== undefined && { starred: body.starred }),
+        ...(body.hidden !== undefined && { hidden: body.hidden }),
         ...(body.source !== undefined && { source: body.source }),
         ...(body.url !== undefined && { sourceUrl: body.url }),
         ...(body.sourceUrl !== undefined && { sourceUrl: body.sourceUrl }),
@@ -62,8 +65,8 @@ export async function PUT(
     })
 
     return NextResponse.json(job)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update job" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update job" }, { status: 500 })
   }
 }
 
@@ -82,7 +85,7 @@ export async function DELETE(
     await db.job.delete({ where: { id } })
 
     return NextResponse.json({ success: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete job" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete job" }, { status: 500 })
   }
 }

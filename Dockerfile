@@ -11,10 +11,11 @@ COPY package.json package-lock.json* ./
 RUN npm config set fetch-retries 5 \
   && npm config set fetch-retry-mintimeout 20000 \
   && npm config set fetch-retry-maxtimeout 120000
-# Fresh install happens on Linux inside the image, so npm resolves the
-# correct native optional dependency (e.g. @napi-rs/canvas-linux-x64-gnu)
-# regardless of what platform the lockfile was last generated on.
-RUN npm install
+# `npm ci` installs exactly what package-lock.json pins (reproducible
+# builds). The lockfile lists every platform's optional native binaries, so
+# the Linux ones (e.g. @napi-rs/canvas-linux-x64-gnu) are still picked
+# correctly even if the lockfile was generated on Windows.
+RUN npm ci
 
 # ---- builder: generate prisma client + build the app -----------------------
 FROM node:22-bookworm-slim AS builder
@@ -55,11 +56,24 @@ RUN apt-get update -y \
      texlive-latex-recommended \
      texlive-latex-extra \
      texlive-fonts-recommended \
+     lmodern \
      texlive-pictures \
   && rm -rf /var/lib/apt/lists/*
 
+# Chromium for the job-source feature's last-resort headless-rendering
+# fallback (puppeteer-core, used only when a page's listings genuinely
+# require JavaScript to appear — ATS API detection and plain fetch are
+# tried first and cover the common cases). --no-sandbox is required at
+# launch time since this container runs without the kernel features
+# Chromium's sandbox depends on.
+RUN apt-get update -y \
+  && apt-get install -y --no-install-recommends chromium \
+  && rm -rf /var/lib/apt/lists/*
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+
 # The Prisma CLI is a devDependency and isn't in the standalone bundle, but
-# we need `prisma db push`/`migrate deploy` available at container startup.
+# we need `prisma migrate deploy` (or `db push`) available at container startup.
 RUN npm install -g prisma@5.22.0
 
 # Next.js standalone output traces JS-importable dependencies automatically,
@@ -83,14 +97,18 @@ COPY package.json package-lock.json* ./
 RUN npm config set fetch-retries 5 \
   && npm config set fetch-retry-mintimeout 20000 \
   && npm config set fetch-retry-maxtimeout 120000
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 RUN npx prisma generate
 
 # Runtime-generated files (compiled CVs/cover letters, uploaded avatars).
-RUN mkdir -p public/pdfs public/uploads
+# Owned by the unprivileged "node" user the app runs as (see entrypoint).
+RUN mkdir -p public/pdfs public/uploads .next/cache \
+  && chown -R node:node public/pdfs public/uploads .next/cache
 
 COPY docker-entrypoint.sh ./
-RUN chmod +x docker-entrypoint.sh
+# Strip Windows line endings (a CRLF checkout makes the script fail with a
+# confusing "not found" error), then make it executable.
+RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh
 
 EXPOSE 3000
 ENTRYPOINT ["./docker-entrypoint.sh"]

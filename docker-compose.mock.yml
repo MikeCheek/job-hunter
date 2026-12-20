@@ -25,7 +25,7 @@ services:
       target: builder
     environment:
       DATABASE_URL: "postgresql://postgres:postgres@db:5432/jobfinder"
-    command: sh -c "npx prisma db push --skip-generate --accept-data-loss && npx tsx prisma/seed.ts"
+    command: sh -c "npx prisma migrate deploy && npx tsx prisma/seed.ts"
     depends_on:
       db:
         condition: service_healthy

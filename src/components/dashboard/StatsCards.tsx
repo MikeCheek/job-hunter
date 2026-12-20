@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { FileText, Calendar, Trophy, Target } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface ApplicationData {
   id: string
@@ -33,7 +34,7 @@ export function StatsCards() {
   useEffect(() => {
     async function fetchStats() {
       try {
-        const res = await fetch("/api/applications")
+        const res = await sharedFetch("/api/applications")
         if (!res.ok) throw new Error("Failed to fetch")
         const data: ApplicationData[] = await res.json()
 

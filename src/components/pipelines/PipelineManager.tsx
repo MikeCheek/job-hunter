@@ -9,7 +9,6 @@ import {
   ArrowDown,
   Pencil,
   Loader2,
-  CheckCircle2,
   Star,
   GripVertical,
 } from "lucide-react"
@@ -18,7 +17,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
 import {
   Dialog,
   DialogContent,
@@ -27,14 +25,7 @@ import {
   DialogFooter,
   DialogClose,
 } from "@/components/ui/dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { cn } from "@/lib/utils"
+
 import { StepForm } from "./StepForm"
 
 interface PipelineStep {
@@ -51,19 +42,6 @@ interface Pipeline {
   steps: PipelineStep[]
   _count: { applications: number }
 }
-
-const PRESET_COLORS = [
-  "#6366f1",
-  "#8b5cf6",
-  "#ec4899",
-  "#ef4444",
-  "#f97316",
-  "#eab308",
-  "#22c55e",
-  "#14b8a6",
-  "#06b6d4",
-  "#3b82f6",
-]
 
 export function PipelineManager() {
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
@@ -94,7 +72,11 @@ export function PipelineManager() {
   }, [])
 
   useEffect(() => {
-    fetchPipelines()
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchPipelines()
+    })
   }, [fetchPipelines])
 
   async function handleCreate() {

@@ -1,5 +1,20 @@
-import type { Job, JobAnalysis, Application, ApplicationStatus, UserSettings } from "@prisma/client"
+import type { Job, JobAnalysis, Application, ApplicationStatus, UserSettings, Prisma } from "@prisma/client"
 export type { Job, JobAnalysis, Application, ApplicationStatus, UserSettings }
+
+// The profile with every relation the AI prompts and CV builder read.
+export type FullProfile = Prisma.ProfileGetPayload<{
+  include: { skills: true; experiences: true; education: true; projects: true; certifications: true }
+}>
+
+// The job fields prompts read. Kept loose (all optional except title and
+// company) so both DB rows and freshly scraped results fit.
+export interface JobForPrompt {
+  title: string
+  company: string
+  location?: string | null
+  description?: string | null
+  requirements?: string[]
+}
 
 export interface SearchParams {
   keywords: string[]

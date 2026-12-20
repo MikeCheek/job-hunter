@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { LinkedInSync, LinkedInAuthwallError } from "@/lib/services/profile-sync/linkedin"
 
-export async function POST(req: NextRequest) {
+export async function POST() {
   try {
     const profile = await db.profile.findFirst()
     if (!profile) {

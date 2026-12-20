@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Education } from "@prisma/client"
 
-function serializeEducation(edu: any) {
+function serializeEducation(edu: Education) {
   return {
     ...edu,
     startDate: edu.startDate ? new Date(edu.startDate).toISOString() : null,
@@ -21,8 +22,8 @@ export async function GET() {
     })
 
     return NextResponse.json(education.map(serializeEducation))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch education" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch education" }, { status: 500 })
   }
 }
 
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json(serializeEducation(education))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to create education" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to create education" }, { status: 500 })
   }
 }

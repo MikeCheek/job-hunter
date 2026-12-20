@@ -3,6 +3,7 @@
 import { useState, useEffect, use } from "react";
 import { ArrowLeft, Save, Download } from "lucide-react";
 import Link from "next/link";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import CoverLetterEditor from "@/components/cover-letter/CoverLetterEditor";
@@ -53,11 +54,14 @@ export default function CoverLetterEditPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ latexCode }),
       });
-      if (!res.ok) throw new Error("Failed to save");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save");
+      if (data.latexCode) setLatexCode(data.latexCode);
+      if (data.notice) toast.warning(data.notice, { duration: 8000 });
+      else toast.success("Saved");
       setCoverLetter((prev) => (prev ? { ...prev, ...data } : null));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setSaving(false);
     }

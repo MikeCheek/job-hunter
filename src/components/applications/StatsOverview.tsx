@@ -2,8 +2,7 @@
 
 import { Briefcase, Send, MessageSquare, Award, CheckCircle2, TrendingUp } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
-import { cn } from "@/lib/utils"
+
 import type { Application, Job } from "@prisma/client"
 
 type ApplicationWithJob = Application & { job: Job }
@@ -41,7 +40,6 @@ export function StatsOverview({ applications }: StatsOverviewProps) {
       a.status === "NEGOTIATING" ||
       a.status === "ACCEPTED"
   ).length
-  const rejectedCount = applications.filter((a) => a.status === "REJECTED").length
   const acceptanceRate =
     total > 0
       ? Math.round(

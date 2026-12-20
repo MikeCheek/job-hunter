@@ -7,7 +7,7 @@ export async function GET() {
     const templates = templateService.getDefaultCvTemplates()
 
     return NextResponse.json(templates)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch templates" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch templates" }, { status: 500 })
   }
 }

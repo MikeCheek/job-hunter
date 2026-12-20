@@ -11,6 +11,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface Application {
   createdAt: string
@@ -51,7 +52,7 @@ export function ApplicationRateChart() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch("/api/applications")
+        const res = await sharedFetch("/api/applications")
         if (!res.ok) throw new Error("Failed")
         const apps: Application[] = await res.json()
         setData(groupByMonth(apps))

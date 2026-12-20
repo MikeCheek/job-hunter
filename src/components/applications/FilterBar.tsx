@@ -1,16 +1,11 @@
 "use client"
 
-import { Search, X } from "lucide-react"
+import { useState } from "react"
+import { Search, SlidersHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+
 
 interface FilterBarProps {
   filters: ApplicationFilterState
@@ -41,6 +36,8 @@ const STATUS_OPTIONS = [
 ]
 
 export function FilterBar({ filters, onChange }: FilterBarProps) {
+  const [open, setOpen] = useState(false)
+
   function update<K extends keyof ApplicationFilterState>(
     key: K,
     value: ApplicationFilterState[K]
@@ -90,9 +87,13 @@ export function FilterBar({ filters, onChange }: FilterBarProps) {
             Clear
           </Button>
         )}
+        <Button variant="outline" size="sm" className="md:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <SlidersHorizontal className="size-3" />
+          Filters
+        </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className={`flex-wrap items-center gap-3 md:flex ${open ? "flex" : "hidden"}`}>
         <div className="flex flex-col gap-1">
           <Label className="text-xs">Status</Label>
           <div className="flex flex-wrap gap-1">
@@ -101,7 +102,7 @@ export function FilterBar({ filters, onChange }: FilterBarProps) {
                 key={status}
                 type="button"
                 onClick={() => toggleStatus(status)}
-                className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                className={`rounded-md border px-2 py-0.5 text-xs transition-colors pointer-coarse:min-h-9 pointer-coarse:px-3 ${
                   filters.statuses.includes(status)
                     ? "bg-primary text-primary-foreground"
                     : "bg-transparent text-muted-foreground hover:bg-muted"

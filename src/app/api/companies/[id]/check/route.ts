@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import axios from "axios"
 import * as cheerio from "cheerio"
+import { tryKnownAtsPlatform } from "@/lib/services/ats-detection"
+import { extractJobListings } from "@/lib/services/job-listings-fetch"
+import { getAiService } from "@/lib/ai"
+import { safeGet } from "@/lib/net/safe-fetch"
 
 interface ScrapedJob {
   title: string
@@ -10,10 +13,26 @@ interface ScrapedJob {
 }
 
 async function scrapeCareerPage(url: string): Promise<ScrapedJob[]> {
+  // Same extraction pipeline as Job Sources: known ATS APIs first
+  // (Greenhouse/Lever/SmartRecruiters), then the AI page reader, which
+  // handles arbitrary careers pages far better than link heuristics.
+  const { ai } = await getAiService()
+  try {
+    const extracted = ai ? await extractJobListings(url, ai) : await tryKnownAtsPlatform(url)
+    if (extracted && extracted.results.length > 0) {
+      return extracted.results.map((r) => ({ title: r.title, url: r.url, location: r.location || undefined }))
+    }
+  } catch (err) {
+    console.warn(`[COMPANY_CHECK] Structured extraction failed for ${url}, using link heuristics:`, err instanceof Error ? err.message : err)
+  }
+
+  // Last resort (no AI configured, or extraction found nothing): look for
+  // links that look like individual postings.
+
   const jobs: ScrapedJob[] = []
 
   try {
-    const { data: html } = await axios.get(url, {
+    const { data: html } = await safeGet(url, {
       timeout: 15000,
       headers: {
         "User-Agent":
@@ -24,59 +43,31 @@ async function scrapeCareerPage(url: string): Promise<ScrapedJob[]> {
     })
 
     const $ = cheerio.load(html)
-    const baseUrl = new URL(url).origin
-
-    if (url.includes("boards.greenhouse.io")) {
-      $("div.posting").each((_, el) => {
-        const title = $(el).find("a.posting-title").text().trim()
-        const href = $(el).find("a.posting-title").attr("href")
-        const location = $(el).find("span.location").text().trim()
-        if (title && href) {
-          jobs.push({
-            title,
-            url: href.startsWith("http") ? href : baseUrl + href,
-            location: location || undefined,
-          })
-        }
-      })
-    } else if (url.includes("jobs.lever.co")) {
-      $("div.posting").each((_, el) => {
-        const title = $(el).find("a.posting-name").text().trim()
-        const href = $(el).find("a.posting-name").attr("href")
-        const location = $(el).find("span.posting-location").text().trim()
-        if (title && href) {
-          jobs.push({
-            title,
-            url: href.startsWith("http") ? href : baseUrl + href,
-            location: location || undefined,
-          })
-        }
-      })
-    } else {
-      $("a").each((_, el) => {
-        const text = $(el).text().trim().toLowerCase()
-        const href = $(el).attr("href")
-        if (
-          href &&
-          (text.includes("job") ||
-            text.includes("career") ||
-            text.includes("position") ||
-            text.includes("role") ||
-            text.includes("opening") ||
-            text.includes("vacancy"))
-        ) {
-          const fullUrl = href.startsWith("http") ? href : baseUrl + href
-          if (!jobs.some((j) => j.url === fullUrl)) {
-            jobs.push({
-              title: $(el).text().trim(),
-              url: fullUrl,
-            })
-          }
-        }
-      })
+    const resolve = (href: string) => {
+      try {
+        return new URL(href, url).toString()
+      } catch {
+        return null
+      }
     }
-  } catch {
-    throw new Error(`Failed to scrape career page: ${url}`)
+
+    // Generic heuristic: links whose URL looks like an individual posting
+    // (…/jobs/123, …/careers/senior-engineer, …/positions/…), excluding
+    // navigation links back to the listing page itself.
+    const POSTING_PATH = /\/(jobs?|careers?|positions?|openings?|vacanc(y|ies)|opportunit(y|ies))\/[^/?#]{3,}/i
+    $("a[href]").each((_, el) => {
+      const href = $(el).attr("href") || ""
+      const fullUrl = resolve(href)
+      const title = $(el).text().replace(/\s+/g, " ").trim()
+      if (!fullUrl || !title || title.length > 150) return
+      if (!POSTING_PATH.test(new URL(fullUrl).pathname)) return
+      if (fullUrl.replace(/\/$/, "") === url.replace(/\/$/, "")) return
+      if (!jobs.some((j) => j.url === fullUrl)) {
+        jobs.push({ title, url: fullUrl })
+      }
+    })
+  } catch (err) {
+    throw new Error(`Failed to scrape career page ${url}: ${err instanceof Error ? err.message : "unknown error"}`)
   }
 
   return jobs
@@ -117,6 +108,9 @@ export async function POST(
         newJobs.push(job)
       }
     }
+
+    // "New" means new since the previous check, not "ever discovered".
+    await db.companyJob.updateMany({ where: { companyId: id, isNew: true }, data: { isNew: false } })
 
     const createdJobs = await Promise.all(
       newJobs.map((job) =>

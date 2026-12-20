@@ -26,7 +26,6 @@ export class ManualJobService {
       description: structuredDescription || description,
       url: "",
       source: "manual",
-      salary: salary || undefined,
     };
   }
 

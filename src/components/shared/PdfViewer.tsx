@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Download, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PdfFrame } from "@/components/shared/PdfFrame";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -69,14 +70,7 @@ export default function PdfViewer({ url, base64, filename = "document", classNam
           {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
         </Button>
       </div>
-      <iframe
-        src={pdfSrc}
-        className={cn(
-          "w-full border rounded-md",
-          isFullscreen ? "h-full" : "h-[600px]"
-        )}
-        title="PDF Viewer"
-      />
+      <PdfFrame src={pdfSrc} title="PDF Viewer" className={isFullscreen ? "h-full" : undefined} />
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { db } from "@/lib/db"
-import { AiService } from "@/lib/ai"
+import { getAiService } from "@/lib/ai"
 import { searchQuerySchema } from "@/lib/ai/schemas/search-query"
 import { buildSearchQueryPrompt } from "@/lib/ai/prompts/search-query-extraction"
+import { extractJsonFromAiResponse } from "@/lib/ai/json-extraction"
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,34 +11,25 @@ export async function POST(req: NextRequest) {
     if (!prompt.trim()) {
       return NextResponse.json({ error: "Describe what you're looking for" }, { status: 400 })
     }
+    const requestedLocations: string[] = Array.isArray(body.locations) ? body.locations.filter(Boolean) : []
+    if (requestedLocations.length === 0) {
+      return NextResponse.json({ error: "At least one location is required" }, { status: 400 })
+    }
 
-    const profile = await db.profile.findFirst()
-    const settings = profile
-      ? await db.userSettings.findUnique({ where: { profileId: profile.id } })
-      : null
-
-    const hasAi = Boolean(
-      settings && (process.env.OPENROUTER_API_KEY || settings.defaultAiProvider === "ollama")
-    )
-    if (!hasAi) {
-      return NextResponse.json(
-        { error: "No AI provider configured. Select a provider in Settings, and make sure OPENROUTER_API_KEY is set in the environment (or Ollama is reachable)." },
-        { status: 400 }
-      )
+    const { ai, reason } = await getAiService()
+    if (!ai) {
+      return NextResponse.json({ error: reason }, { status: 400 })
     }
 
     let parsed
     try {
-      const aiService = new AiService(settings!)
-      const aiPrompt = buildSearchQueryPrompt(prompt)
-      const response = await (aiService as any).callProvider(
-        aiPrompt,
-        "You are an expert at parsing job search requests. Always respond with valid JSON only. Never add commentary.",
-        0.2,
-        1024
+      const response = await ai.generateRaw(
+        buildSearchQueryPrompt(prompt),
+        "You are an expert at parsing job search requests. Respond directly with the JSON object only — no chain-of-thought, no extended reasoning.",
+        undefined,
+        2048
       )
-      const jsonMatch = response.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/)
-      const jsonStr = jsonMatch ? jsonMatch[1].trim() : (response.match(/\{[\s\S]*\}/)?.[0] ?? response.trim())
+      const jsonStr = extractJsonFromAiResponse(response)
       parsed = searchQuerySchema.parse(JSON.parse(jsonStr))
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to parse search prompt"

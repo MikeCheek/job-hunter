@@ -11,8 +11,8 @@ export async function GET() {
       orderBy: { createdAt: "asc" },
     })
     return NextResponse.json(pipelines)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch pipelines" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch pipelines" }, { status: 500 })
   }
 }
 
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json(pipeline)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to create pipeline" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to create pipeline" }, { status: 500 })
   }
 }

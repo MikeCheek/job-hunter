@@ -3,12 +3,11 @@
 import { useState, useEffect, useCallback } from "react"
 import { LayoutGrid, TableIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { StatsOverview } from "@/components/applications/StatsOverview"
 import { FilterBar, type ApplicationFilterState } from "@/components/applications/FilterBar"
 import { ApplicationTable } from "@/components/applications/ApplicationTable"
 import { ApplicationCard } from "@/components/applications/ApplicationCard"
-import type { Application, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
+import type { Application, ApplicationStatus, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
 
 type ApplicationWithRelations = Application & {
   job: Job & { analysis?: JobAnalysis | null }
@@ -54,8 +53,19 @@ export default function ApplicationsPage() {
     }
   }, [filters])
 
+  // The table is too wide for a phone.
   useEffect(() => {
-    fetchApplications()
+    queueMicrotask(() => {
+      if (window.matchMedia("(max-width: 767px)").matches) setViewMode("card")
+    })
+  }, [])
+
+  useEffect(() => {
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchApplications()
+    })
   }, [fetchApplications])
 
   async function handleStatusChange(id: string, status: string) {
@@ -67,7 +77,7 @@ export default function ApplicationsPage() {
       })
       if (res.ok) {
         setApplications((prev) =>
-          prev.map((a) => (a.id === id ? { ...a, status: status as any } : a))
+          prev.map((a) => (a.id === id ? { ...a, status: status as ApplicationStatus } : a))
         )
       }
     } catch {
@@ -115,7 +125,7 @@ export default function ApplicationsPage() {
   const filtered = applyLocalFilters(applications)
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div className="flex items-center justify-end">
         <div className="flex items-center gap-1 rounded-md border p-0.5">
           <Button

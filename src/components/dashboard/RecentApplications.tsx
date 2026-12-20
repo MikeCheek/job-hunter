@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { getStatusColor, formatDateShort } from "@/lib/utils"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface RecentApplication {
   id: string
@@ -26,7 +27,7 @@ export function RecentApplications() {
   useEffect(() => {
     async function fetchRecent() {
       try {
-        const res = await fetch("/api/applications")
+        const res = await sharedFetch("/api/applications")
         if (!res.ok) throw new Error("Failed")
         const data: RecentApplication[] = await res.json()
         setApplications(

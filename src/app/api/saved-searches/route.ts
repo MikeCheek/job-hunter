@@ -5,8 +5,8 @@ export async function GET() {
   try {
     const searches = await db.savedSearch.findMany({ orderBy: { createdAt: "desc" } })
     return NextResponse.json(searches)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch saved searches" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch saved searches" }, { status: 500 })
   }
 }
 
@@ -25,18 +25,19 @@ export async function POST(req: NextRequest) {
         name: body.name,
         keywords: body.keywords,
         locations: body.locations || [],
-        sources: body.sources || ["linkedin", "indeed"],
+        sources: body.sources || ["linkedin"],
         prompt: body.prompt || null,
         seniorityLevel: body.seniorityLevel || null,
         jobType: body.jobType || null,
         remote: typeof body.remote === "boolean" ? body.remote : null,
         autoFetchDetails: body.autoFetchDetails ?? true,
         autoAnalyze: body.autoAnalyze ?? true,
+        thorough: body.thorough === true,
       },
     })
 
     return NextResponse.json(saved)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to save search" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to save search" }, { status: 500 })
   }
 }

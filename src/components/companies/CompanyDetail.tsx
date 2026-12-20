@@ -13,7 +13,6 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
-import { Switch } from "@/components/ui/switch"
 import { Separator } from "@/components/ui/separator"
 import { Label } from "@/components/ui/label"
 import {
@@ -73,7 +72,11 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
   const [checkResult, setCheckResult] = React.useState<string | null>(null)
 
   React.useEffect(() => {
-    setNotes(company.notes || "")
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      setNotes(company.notes || "")
+    })
   }, [company.notes])
 
   async function handleCheckJobs() {
@@ -124,13 +127,12 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
     onUpdate()
   }
 
-  async function handleMarkSeen(jobId: string) {
+  async function handleMarkSeen(jobId: string | "all") {
     await fetch(`/api/companies/${company.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notes }),
+      body: JSON.stringify({ seenJobIds: jobId === "all" ? "all" : [jobId] }),
     })
-    // Optimistic: just call onUpdate
     onUpdate()
   }
 
@@ -150,6 +152,7 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-4">
           {company.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- arbitrary external logo / uploaded avatar URLs; next/image would need every domain whitelisted
             <img
               src={company.logoUrl}
               alt={company.name}
@@ -334,9 +337,15 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
                     </TableCell>
                     <TableCell>
                       {job.isNew ? (
-                        <Badge className="bg-green-500 text-white text-xs">
-                          New
-                        </Badge>
+                        <button
+                          type="button"
+                          title="Mark as seen"
+                          onClick={() => handleMarkSeen(job.id)}
+                        >
+                          <Badge className="bg-green-500 text-white text-xs hover:bg-green-600">
+                            New
+                          </Badge>
+                        </button>
                       ) : (
                         <Badge variant="secondary" className="text-xs">
                           Seen

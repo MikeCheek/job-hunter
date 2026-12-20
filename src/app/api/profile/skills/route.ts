@@ -13,8 +13,8 @@ export async function GET() {
     })
 
     return NextResponse.json(skills)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch skills" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch skills" }, { status: 500 })
   }
 }
 
@@ -26,9 +26,21 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
+    const name = typeof body.name === "string" ? body.name.trim() : ""
+    if (!name) {
+      return NextResponse.json({ error: "Skill name is required" }, { status: 400 })
+    }
+    // The DB constraint is case-sensitive; treat "Python" and "python" as
+    // the same skill.
+    const duplicate = await db.skill.findFirst({
+      where: { profileId: profile.id, name: { equals: name, mode: "insensitive" } },
+    })
+    if (duplicate) {
+      return NextResponse.json({ error: `"${duplicate.name}" is already in your skills` }, { status: 409 })
+    }
     const skill = await db.skill.create({
       data: {
-        name: body.name,
+        name,
         category: body.category || null,
         proficiency: body.proficiency || null,
         profileId: profile.id,
@@ -36,7 +48,7 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json(skill)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to create skill" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to create skill" }, { status: 500 })
   }
 }

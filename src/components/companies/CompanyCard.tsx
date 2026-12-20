@@ -37,6 +37,7 @@ export function CompanyCard({ company, onToggleFavourite }: CompanyCardProps) {
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
             {company.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- arbitrary external logo / uploaded avatar URLs; next/image would need every domain whitelisted
               <img
                 src={company.logoUrl}
                 alt={company.name}

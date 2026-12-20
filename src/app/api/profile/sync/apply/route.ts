@@ -55,6 +55,20 @@ function parseDateRange(dateRange?: string): { start: Date; end: Date | null } {
   return { start, end }
 }
 
+// Adds a skill unless one with the same name (case-insensitive) exists.
+// Category "Other" matches the categories the Skills manager offers.
+async function addSkillIfMissing(profileId: string, rawName: string): Promise<boolean> {
+  const name = rawName.trim()
+  if (!name) return false
+  const existing = await db.skill.findFirst({
+    where: { profileId, name: { equals: name, mode: "insensitive" } },
+    select: { id: true },
+  })
+  if (existing) return false
+  await db.skill.create({ data: { name, category: "Other", profileId } })
+  return true
+}
+
 export async function POST(req: NextRequest) {
   try {
     const profile = await db.profile.findFirst()
@@ -94,13 +108,7 @@ export async function POST(req: NextRequest) {
 
       let skillsUpserted = 0
       for (const name of skills) {
-        if (!name) continue
-        await db.skill.upsert({
-          where: { profileId_name: { profileId: profile.id, name } },
-          create: { name, category: "Technical", profileId: profile.id },
-          update: {},
-        })
-        skillsUpserted++
+        if (typeof name === "string" && (await addSkillIfMissing(profile.id, name))) skillsUpserted++
       }
 
       let experiencesCreated = 0
@@ -145,7 +153,7 @@ export async function POST(req: NextRequest) {
         educationCreated++
       }
 
-      const merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: any }> =
+      const merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: unknown }> =
         body.selected.merges || []
       let merged = 0
       for (const m of merges) {
@@ -223,13 +231,7 @@ export async function POST(req: NextRequest) {
 
       const skills = source.raw?.skills || []
       for (const name of skills) {
-        if (!name) continue
-        await db.skill.upsert({
-          where: { profileId_name: { profileId: profile.id, name } },
-          create: { name, category: "Technical", profileId: profile.id },
-          update: {},
-        })
-        skillsUpserted++
+        if (typeof name === "string" && (await addSkillIfMissing(profile.id, name))) skillsUpserted++
       }
     }
 

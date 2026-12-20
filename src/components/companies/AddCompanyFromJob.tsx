@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Building2, Loader2, Link2, AlertTriangle } from "lucide-react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -34,7 +34,11 @@ export function AddCompanyFromJob({ companyName }: AddCompanyFromJobProps) {
   const [success, setSuccess] = React.useState(false)
 
   React.useEffect(() => {
-    setName(companyName)
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      setName(companyName)
+    })
   }, [companyName])
 
   async function handleFetchLinkedin() {

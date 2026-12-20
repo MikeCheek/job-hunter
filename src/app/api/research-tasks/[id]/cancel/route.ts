@@ -44,7 +44,7 @@ export async function POST(
     })
 
     return NextResponse.json(updated)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to cancel task" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to cancel task" }, { status: 500 })
   }
 }

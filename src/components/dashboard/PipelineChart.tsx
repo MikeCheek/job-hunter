@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface Application {
   status: string
@@ -56,7 +57,7 @@ export function PipelineChart() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch("/api/applications")
+        const res = await sharedFetch("/api/applications")
         if (!res.ok) throw new Error("Failed")
         const apps: Application[] = await res.json()
         setData(countByStatus(apps))

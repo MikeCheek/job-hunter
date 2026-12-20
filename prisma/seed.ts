@@ -1,17 +1,11 @@
 /**
  * Seeds the database with realistic mock data for local testing/demos.
  *
- * Reconstructed from our conversation's schema, NOT verified against your
- * actual current prisma/schema.prisma (this sandbox session reset, so I no
- * longer have your real project files to check against). Several fields
- * used below (starred, seniorityLevel, originalLanguage, cvRules, etc.)
- * were added at various points this session — if any field name here
- * doesn't match your real schema, `npx prisma db seed` will fail with a
- * clear TypeScript error naming the exact mismatched field, which is the
- * fastest way to reconcile it: just adjust that one line.
+ * The app is single-profile (it always uses the first profile), so this
+ * refuses to run if ANY profile already exists — seeding next to your real
+ * profile would make the app pick one of the two arbitrarily.
  *
- * Idempotent — running it again does nothing if the mock profile already
- * exists, rather than creating duplicates.
+ * Run with: npm run db:seed
  */
 import { PrismaClient } from "@prisma/client"
 
@@ -20,9 +14,13 @@ const prisma = new PrismaClient()
 const MOCK_EMAIL = "jamie.rivera@example.com"
 
 async function main() {
-  const existing = await prisma.profile.findFirst({ where: { email: MOCK_EMAIL } })
+  const existing = await prisma.profile.findFirst()
   if (existing) {
-    console.log("Mock profile already exists — skipping seed. Delete it first to reseed.")
+    console.log(
+      existing.email === MOCK_EMAIL
+        ? "Mock profile already exists — skipping seed. Clear data in Settings first to reseed."
+        : "A profile already exists — refusing to seed mock data next to it (the app is single-profile)."
+    )
     return
   }
 

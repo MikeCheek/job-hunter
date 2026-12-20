@@ -24,8 +24,8 @@ export async function GET(
     }
 
     return NextResponse.json(application)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch application" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch application" }, { status: 500 })
   }
 }
 
@@ -70,8 +70,8 @@ export async function PUT(
     })
 
     return NextResponse.json(application)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update application" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update application" }, { status: 500 })
   }
 }
 
@@ -90,7 +90,7 @@ export async function DELETE(
     await db.application.delete({ where: { id } })
 
     return NextResponse.json({ success: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete application" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete application" }, { status: 500 })
   }
 }

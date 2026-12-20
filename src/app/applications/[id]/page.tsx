@@ -40,8 +40,8 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@/components/ui/dialog"
-import { cn, formatDateShort, getScoreColor, getScoreBg } from "@/lib/utils"
-import type { Application, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
+import { cn, getScoreColor, getScoreBg } from "@/lib/utils"
+import type { Application, ApplicationStatus, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
 
 type ApplicationWithRelations = Application & {
   job: Job & { analysis?: JobAnalysis | null }
@@ -101,7 +101,11 @@ export default function ApplicationDetailPage() {
   }, [applicationId])
 
   useEffect(() => {
-    fetchApplication()
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchApplication()
+    })
   }, [fetchApplication])
 
   async function handleStatusChange(status: string) {
@@ -225,7 +229,7 @@ export default function ApplicationDetailPage() {
   const score = job.analysis?.matchScore
 
   return (
-    <div className="mx-auto max-w-3xl flex flex-col gap-6 p-6">
+    <div className="mx-auto max-w-3xl flex flex-col gap-6 p-4 sm:p-6">
       <Button variant="ghost" size="sm" onClick={() => router.push("/applications")} className="w-fit">
         <ArrowLeft className="size-4" />
         Back to Applications
@@ -318,7 +322,12 @@ export default function ApplicationDetailPage() {
         />
       </Card>
 
-      <RecruitmentPipeline applicationId={applicationId} />
+      <RecruitmentPipeline
+        applicationId={applicationId}
+        onStatusChange={(status) =>
+          setApplication((prev) => (prev ? { ...prev, status: status as ApplicationStatus } : prev))
+        }
+      />
 
       {score != null && job.analysis && (
         <Card>

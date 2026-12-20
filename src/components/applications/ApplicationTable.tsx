@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import {
   ArrowUpDown,
   ExternalLink,
+  RefreshCw,
   MoreHorizontal,
   FileText,
   Trash2,
@@ -25,8 +26,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { STATUS_OPTIONS } from "./ApplicationCard"
 import { StatusBadge } from "./StatusBadge"
 import { cn, formatDateShort, getScoreColor } from "@/lib/utils"
 import type { Application, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
@@ -75,13 +80,16 @@ export function ApplicationTable({ applications, onStatusChange, onDelete }: App
         cmp = (a.job.analysis?.matchScore ?? 0) - (b.job.analysis?.matchScore ?? 0)
         break
       case "date":
-        cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        // The column shows the applied date; fall back to creation date.
+        cmp = new Date(a.appliedDate ?? a.createdAt).getTime() - new Date(b.appliedDate ?? b.createdAt).getTime()
         break
     }
     return sortDir === "asc" ? cmp : -cmp
   })
 
-  function SortHeader({ field, children }: { field: SortKey; children: React.ReactNode }) {
+  // A plain render helper, not a component: defining a component inside
+  // render gives it a new identity every render (remount on each update).
+  function sortHeader(field: SortKey, children: React.ReactNode) {
     return (
       <TableHead>
         <button
@@ -101,11 +109,11 @@ export function ApplicationTable({ applications, onStatusChange, onDelete }: App
       <Table>
         <TableHeader>
           <TableRow>
-            <SortHeader field="title">Job Title</SortHeader>
-            <SortHeader field="company">Company</SortHeader>
-            <SortHeader field="status">Status</SortHeader>
-            <SortHeader field="score">Score</SortHeader>
-            <SortHeader field="date">Applied</SortHeader>
+            {sortHeader("title", "Job Title")}
+            {sortHeader("company", "Company")}
+            {sortHeader("status", "Status")}
+            {sortHeader("score", "Score")}
+            {sortHeader("date", "Applied")}
             <TableHead>CV/CL</TableHead>
             <TableHead className="w-10" />
           </TableRow>
@@ -186,14 +194,35 @@ export function ApplicationTable({ applications, onStatusChange, onDelete }: App
                           <ExternalLink className="size-4" />
                           View Job
                         </DropdownMenuItem>
+                        {onStatusChange && (
+                          <DropdownMenuSub>
+                            <DropdownMenuSubTrigger>
+                              <RefreshCw className="size-4" />
+                              Change status
+                            </DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent>
+                              {STATUS_OPTIONS.map((status) => (
+                                <DropdownMenuItem
+                                  key={status}
+                                  disabled={status === app.status}
+                                  onClick={() => onStatusChange(app.id, status)}
+                                >
+                                  {status.replace(/_/g, " ")}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                        )}
                         {app.cvVersion?.pdfPath && (
-                          <DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => window.open(`/api/cv/${app.cvVersion!.id}/download`, "_blank")}>
                             <FileText className="size-4" />
                             Download CV
                           </DropdownMenuItem>
                         )}
                         {app.coverLetterVersion?.pdfPath && (
-                          <DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => window.open(`/api/cover-letter/${app.coverLetterVersion!.id}/download`, "_blank")}
+                          >
                             <FileText className="size-4" />
                             Download CL
                           </DropdownMenuItem>

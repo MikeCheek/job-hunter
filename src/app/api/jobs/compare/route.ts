@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { annualSalary, formatSalary } from "@/lib/salary"
 
 interface ComparisonResult {
   jobs: Array<{
@@ -7,8 +8,7 @@ interface ComparisonResult {
     title: string
     company: string
     location: string | null
-    salaryMin: number | null
-    salaryMax: number | null
+    salary: string | null
     jobType: string | null
     remote: boolean | null
     matchScore: number | null
@@ -27,14 +27,6 @@ interface ComparisonResult {
     }
     summary: string
   }
-}
-
-function formatSalary(min: number | null, max: number | null): string {
-  if (!min && !max) return "Not specified"
-  const fmt = (n: number) => `$${(n / 1000).toFixed(0)}k`
-  if (min && max) return `${fmt(min)} - ${fmt(max)}`
-  if (min) return `From ${fmt(min)}`
-  return `Up to ${fmt(max!)}`
 }
 
 export async function POST(req: NextRequest) {
@@ -65,12 +57,6 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const profile = await db.profile.findFirst({
-      include: { skills: true },
-    })
-
-    const profileSkills = profile?.skills.map((s) => s.name.toLowerCase()) || []
-
     const job1Skills = job1.analysis?.skillMatch || []
     const job2Skills = job2.analysis?.skillMatch || []
     const job1Gaps = job1.analysis?.skillGap || []
@@ -82,11 +68,13 @@ export async function POST(req: NextRequest) {
     const job1Unique = job1Skills.filter((s) => !job2Set.has(s.toLowerCase()))
     const job2Unique = job2Skills.filter((s) => !job1Set.has(s.toLowerCase()))
 
-    const salary1Max = job1.salaryMax || job1.salaryMin || 0
-    const salary2Max = job2.salaryMax || job2.salaryMin || 0
+    const salary1 = annualSalary(job1) ?? 0
+    const salary2 = annualSalary(job2) ?? 0
+    // Amounts in different currencies can't be ranked.
+    const comparable = salary1 > 0 && salary2 > 0 && job1.currency === job2.currency
     let salaryWinner: "job1" | "job2" | "tie" = "tie"
-    if (salary1Max > salary2Max) salaryWinner = "job1"
-    else if (salary2Max > salary1Max) salaryWinner = "job2"
+    if (comparable && salary1 > salary2) salaryWinner = "job1"
+    else if (comparable && salary2 > salary1) salaryWinner = "job2"
 
     const score1 = job1.analysis?.matchScore ?? 0
     const score2 = job2.analysis?.matchScore ?? 0
@@ -98,8 +86,7 @@ export async function POST(req: NextRequest) {
       job: NonNullable<typeof job1>,
       skills: string[],
       gaps: string[],
-      otherJob: NonNullable<typeof job2>,
-      otherSkills: string[]
+      otherJob: NonNullable<typeof job2>
     ) {
       const pros: string[] = []
       const cons: string[] = []
@@ -107,15 +94,12 @@ export async function POST(req: NextRequest) {
       if (job.remote) pros.push("Remote work available")
       else if (otherJob.remote) cons.push("No remote work option")
 
-      const sMin = job.salaryMin
-      const sMax = job.salaryMax
-      if (sMin || sMax) {
-        const avg = ((sMin || 0) + (sMax || sMin || 0)) / 2
-        const otherAvg = ((otherJob.salaryMin || 0) + (otherJob.salaryMax || otherJob.salaryMin || 0)) / 2
-        if (avg > otherAvg) pros.push("Higher salary range")
-        else if (avg < otherAvg) cons.push("Lower salary range")
-      } else {
-        cons.push("Salary not specified")
+      const own = annualSalary(job)
+      const other = annualSalary(otherJob)
+      if (!own) cons.push("Salary not specified")
+      else if (other && job.currency === otherJob.currency) {
+        if (own > other) pros.push("Higher salary range")
+        else if (own < other) cons.push("Lower salary range")
       }
 
       const matchPct = job.analysis?.matchScore ?? 0
@@ -146,11 +130,13 @@ export async function POST(req: NextRequest) {
       return { pros, cons }
     }
 
-    const job1ProsCons = buildProsCons(job1, job1Skills, job1Gaps, job2, job2Skills)
-    const job2ProsCons = buildProsCons(job2, job2Skills, job2Gaps, job1, job1Skills)
+    const job1ProsCons = buildProsCons(job1, job1Skills, job1Gaps, job2)
+    const job2ProsCons = buildProsCons(job2, job2Skills, job2Gaps, job1)
 
     const parts: string[] = []
-    if (salaryWinner === "tie") {
+    if (!comparable) {
+      parts.push("The salaries can't be compared: one is missing, or they are in different currencies")
+    } else if (salaryWinner === "tie") {
       parts.push("Both jobs offer similar salary ranges")
     } else {
       const winnerJob = salaryWinner === "job1" ? job1 : job2
@@ -186,8 +172,7 @@ export async function POST(req: NextRequest) {
           title: job1.title,
           company: job1.company,
           location: job1.location,
-          salaryMin: job1.salaryMin,
-          salaryMax: job1.salaryMax,
+          salary: formatSalary(job1),
           jobType: job1.jobType,
           remote: job1.remote,
           matchScore: job1.analysis?.matchScore ?? null,
@@ -200,8 +185,7 @@ export async function POST(req: NextRequest) {
           title: job2.title,
           company: job2.company,
           location: job2.location,
-          salaryMin: job2.salaryMin,
-          salaryMax: job2.salaryMax,
+          salary: formatSalary(job2),
           jobType: job2.jobType,
           remote: job2.remote,
           matchScore: job2.analysis?.matchScore ?? null,
@@ -212,8 +196,8 @@ export async function POST(req: NextRequest) {
       ],
       comparison: {
         salaryComparison: {
-          job1: formatSalary(job1.salaryMin, job1.salaryMax),
-          job2: formatSalary(job2.salaryMin, job2.salaryMax),
+          job1: formatSalary(job1) ?? "Not specified",
+          job2: formatSalary(job2) ?? "Not specified",
           winner: salaryWinner,
         },
         matchComparison: {

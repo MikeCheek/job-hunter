@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { deletePdf } from "@/lib/services/pdf-storage"
 
 export async function GET(
   req: NextRequest,
@@ -18,8 +19,8 @@ export async function GET(
     }
 
     return NextResponse.json(clVersion)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch cover letter version" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch cover letter version" }, { status: 500 })
   }
 }
 
@@ -36,12 +37,17 @@ export async function PUT(
       return NextResponse.json({ error: "Cover letter version not found" }, { status: 404 })
     }
 
+    if (body.latexCode !== undefined && body.latexCode !== existing.latexCode) {
+      await deletePdf(existing.pdfPath)
+    }
+
     const clVersion = await db.coverLetterVersion.update({
       where: { id },
       data: {
         ...(body.name !== undefined && { name: body.name }),
-        ...(body.latexCode !== undefined && { latexCode: body.latexCode }),
-        ...(body.pdfPath !== undefined && { pdfPath: body.pdfPath }),
+        // pdfPath is never accepted from the client. Changing the LaTeX makes
+        // the compiled PDF stale, so it is dropped and recompiled on next save.
+        ...(body.latexCode !== undefined && body.latexCode !== existing.latexCode && { latexCode: body.latexCode, pdfPath: null }),
         ...(body.aiNotes !== undefined && { aiNotes: body.aiNotes }),
         ...(body.templateId !== undefined && { templateId: body.templateId }),
       },
@@ -49,8 +55,8 @@ export async function PUT(
     })
 
     return NextResponse.json(clVersion)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update cover letter version" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update cover letter version" }, { status: 500 })
   }
 }
 
@@ -67,9 +73,10 @@ export async function DELETE(
     }
 
     await db.coverLetterVersion.delete({ where: { id } })
+    await deletePdf(existing.pdfPath)
 
     return NextResponse.json({ success: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete cover letter version" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete cover letter version" }, { status: 500 })
   }
 }

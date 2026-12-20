@@ -1,6 +1,9 @@
 import axios from "axios"
 import type { AiProvider, AiProviderGenerateOptions } from "./types"
 import { truncateForLog, truncateMessagesForLog } from "../log-utils"
+import { recordFreeModelRequest, isFreeOpenRouterModel } from "@/lib/services/openrouter-usage"
+
+export const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 
 export class OpenRouterProvider implements AiProvider {
   name = "openrouter"
@@ -9,7 +12,7 @@ export class OpenRouterProvider implements AiProvider {
 
   constructor(apiKey: string, model?: string) {
     this.apiKey = apiKey
-    this.model = model ?? "nvidia/nemotron-3-ultra-550b-a55b:free"
+    this.model = model ?? DEFAULT_OPENROUTER_MODEL
   }
 
   async generate(prompt: string, options?: AiProviderGenerateOptions): Promise<string> {
@@ -25,7 +28,7 @@ export class OpenRouterProvider implements AiProvider {
       model: this.model,
       messages,
       temperature: options?.temperature ?? 0.7,
-      max_tokens: options?.maxTokens ?? 4096,
+      max_tokens: options?.maxTokens ?? 8192,
     }
 
     console.log(
@@ -45,9 +48,14 @@ export class OpenRouterProvider implements AiProvider {
             "X-Title": "JobFinder",
             "Content-Type": "application/json",
           },
+          timeout: 3 * 60 * 1000,
         }
       )
     } catch (err) {
+      // A 429 still consumed a request against the free-tier daily cap.
+      if (axios.isAxiosError(err) && err.response?.status === 429 && isFreeOpenRouterModel(this.model)) {
+        recordFreeModelRequest().catch(() => {})
+      }
       if (axios.isAxiosError(err) && err.response?.status === 404) {
         throw new Error(
           `OpenRouter doesn't recognize the model "${this.model}" (404). This almost always means the model has been retired or renamed — OpenRouter's free-model lineup changes over time. Go to Settings and re-select your model from the current list, then save.`
@@ -61,12 +69,52 @@ export class OpenRouterProvider implements AiProvider {
       throw err
     }
 
-    const content = response.data?.choices?.[0]?.message?.content
+    const choice = response.data?.choices?.[0]
+    let content = choice?.message?.content
+
+    // A router that selects between different underlying models (like
+    // openrouter/free) can surface slightly different response shapes
+    // depending on which model actually handled the request — check a
+    // couple of known alternates before giving up entirely.
+    if (!content && choice?.message?.refusal) {
+      throw new Error(`OpenRouter model refused to respond: ${choice.message.refusal}`)
+    }
+    if (!content && typeof choice?.text === "string") {
+      content = choice.text // legacy completion-style shape, seen from some models
+    }
+
     if (!content) {
-      throw new Error("No content returned from OpenRouter")
+      // Genuinely empty — log enough of the actual response to diagnose
+      // why next time, instead of a bare "no content" with nothing to go
+      // on. finish_reason in particular distinguishes "the model ran out
+      // of room to answer" (length) from "it just didn't answer".
+      console.warn(
+        "[AI:openrouter] Empty content in response:",
+        JSON.stringify(
+          {
+            finish_reason: choice?.finish_reason,
+            choicesCount: response.data?.choices?.length ?? 0,
+            usage: response.data?.usage,
+            model: response.data?.model,
+          },
+          null,
+          2
+        )
+      )
+      const hint =
+        choice?.finish_reason === "length"
+          ? " The model ran out of tokens before producing any output — try a smaller/simpler request, or a model with a larger context window."
+          : ""
+      throw new Error(`No content returned from OpenRouter (model: ${response.data?.model || this.model}).${hint}`)
     }
 
     console.log("[AI:openrouter] Response:", truncateForLog(content))
+
+    if (isFreeOpenRouterModel(this.model)) {
+      // Fire-and-forget — never let usage tracking delay or break the
+      // actual response.
+      recordFreeModelRequest().catch(() => {})
+    }
 
     return content
   }
@@ -87,6 +135,7 @@ export class OpenRouterProvider implements AiProvider {
             "X-Title": "JobFinder",
             "Content-Type": "application/json",
           },
+          timeout: 15000,
         }
       )
       return response.status === 200

@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import CvBuilder from "@/components/cv/CvBuilder";
 import CvVersionsList from "@/components/cv/CvVersionsList";
 
 export default function CvPage() {
+  const router = useRouter();
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleSaved = () => {
@@ -25,7 +27,7 @@ export default function CvPage() {
 
       <CvVersionsList
         refreshKey={refreshKey}
-        onSelect={(id) => (window.location.href = `/cv/${id}`)}
+        onSelect={(id) => router.push(`/cv/${id}`)}
         onDownload={async (id) => {
           window.open(`/api/cv/${id}/download`, "_blank");
         }}

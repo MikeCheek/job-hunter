@@ -21,7 +21,7 @@ interface ApplicationCardProps {
   onStatusChange?: (id: string, status: string) => void
 }
 
-const STATUS_OPTIONS = [
+export const STATUS_OPTIONS = [
   "SAVED",
   "REVIEWING",
   "READY_TO_APPLY",

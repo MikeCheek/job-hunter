@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react"
 import { Plus, Pencil, Trash2, ExternalLink, GitBranch, Merge, AlertTriangle, Layers, Search, X } from "lucide-react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { stringSimilarity } from "@/lib/utils"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"

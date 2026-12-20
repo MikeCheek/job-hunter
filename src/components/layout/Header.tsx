@@ -11,20 +11,31 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLinkItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Separator as DialogSeparator } from "@/components/ui/separator"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useSidebar } from "@/components/layout/Sidebar"
 import { computeCompletionItems, type ProfileCompletionData } from "@/components/profile/ProfileCompletionCard"
+import { OpenRouterUsageIndicator } from "@/components/layout/OpenRouterUsageIndicator"
+import { getToastHistory, subscribeToToastHistory, hydrateToastHistoryFromDb, type ToastHistoryEntry } from "@/lib/toast"
 
 const pageTitles: Record<string, string> = {
   "/": "Dashboard",
   "/jobs": "Jobs",
   "/jobs/compare": "Compare Jobs",
+  "/job-sources": "Job Sources",
+  "/save": "Save Button",
+  "/searches": "Searches",
   "/applications": "Applications",
   "/pipelines": "Pipelines",
   "/companies": "Companies",
@@ -132,6 +143,18 @@ export function Header() {
   const profileIncomplete = profile !== null && completionPct < 100
 
   const notificationCount = followUps.length + (profileIncomplete ? 1 : 0)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [toastHistory, setToastHistory] = useState<ToastHistoryEntry[]>([])
+
+  useEffect(() => {
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      setToastHistory(getToastHistory())
+      hydrateToastHistoryFromDb()
+    })
+    return subscribeToToastHistory(setToastHistory)
+  }, [])
 
   // SVG ring around the avatar showing profile completion %.
   const size = 36
@@ -141,7 +164,7 @@ export function Header() {
   const offset = circumference - (completionPct / 100) * circumference
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6">
+    <header className="sticky top-0 z-40 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-4 border-b pt-[env(safe-area-inset-top)] bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6">
       <Button
         variant="ghost"
         size="icon"
@@ -155,63 +178,102 @@ export function Header() {
       <h1 className="text-lg font-semibold">{title}</h1>
 
       <div className="ml-auto flex items-center gap-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon" className="relative" />}
-          >
-            <Bell className="size-4" />
+        <OpenRouterUsageIndicator />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative"
+          onClick={() => setNotificationsOpen(true)}
+        >
+          <Bell className="size-4" />
+          {notificationCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-destructive-foreground">
+              {notificationCount > 9 ? "9+" : notificationCount}
+            </span>
+          )}
+          <span className="sr-only">Notifications</span>
+        </Button>
+        <Dialog open={notificationsOpen} onOpenChange={setNotificationsOpen}>
+          <DialogContent className="sm:max-w-md max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Notifications</DialogTitle>
+            </DialogHeader>
+
             {notificationCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-destructive-foreground">
-                {notificationCount > 9 ? "9+" : notificationCount}
-              </span>
+              <div className="space-y-1.5">
+                {profileIncomplete && (
+                  <Link
+                    href="/profile"
+                    onClick={() => setNotificationsOpen(false)}
+                    className="flex items-start gap-2 rounded-md p-2 text-sm hover:bg-accent"
+                  >
+                    <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span>Profile is {completionPct}% complete</span>
+                      <span className="text-xs text-muted-foreground">
+                        Fill in the rest for better AI-tailored results
+                      </span>
+                    </div>
+                  </Link>
+                )}
+                {followUps.map((f) => (
+                  <Link
+                    key={f.id}
+                    href={`/applications/${f.id}`}
+                    onClick={() => setNotificationsOpen(false)}
+                    className="flex items-start gap-2 rounded-md p-2 text-sm hover:bg-accent"
+                  >
+                    <Clock
+                      className={cn(
+                        "size-4 shrink-0 mt-0.5",
+                        f.overdue ? "text-destructive" : "text-amber-600"
+                      )}
+                    />
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="truncate">
+                        {f.overdue ? "Follow-up overdue: " : "Follow up: "}
+                        {f.jobTitle} at {f.company}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(f.followUpDate).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+                <DialogSeparator className="my-2" />
+              </div>
             )}
-            <span className="sr-only">Notifications</span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" sideOffset={8} className="w-80">
-            <DropdownMenuLabel>Notifications</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              {notificationCount === 0 ? (
-                <DropdownMenuItem disabled className="justify-center text-center text-sm text-muted-foreground py-6">
-                  You&apos;re all caught up.
-                </DropdownMenuItem>
+
+            <div className="space-y-1">
+              <p className="px-2 text-xs font-medium text-muted-foreground">Recent activity</p>
+              {toastHistory.length === 0 ? (
+                <p className="px-2 py-4 text-center text-sm text-muted-foreground">
+                  Nothing yet — notifications will appear here as they happen.
+                </p>
               ) : (
-                <>
-                  {profileIncomplete && (
-                    <DropdownMenuLinkItem render={<Link href="/profile" />}>
-                      <AlertCircle className="size-4 text-amber-600 shrink-0" />
-                      <div className="flex flex-col gap-0.5 min-w-0">
-                        <span className="text-sm">Profile is {completionPct}% complete</span>
-                        <span className="text-xs text-muted-foreground">
-                          Fill in the rest for better AI-tailored results
-                        </span>
-                      </div>
-                    </DropdownMenuLinkItem>
-                  )}
-                  {followUps.map((f) => (
-                    <DropdownMenuLinkItem key={f.id} render={<Link href={`/applications/${f.id}`} />}>
-                      <Clock
-                        className={cn(
-                          "size-4 shrink-0",
-                          f.overdue ? "text-destructive" : "text-amber-600"
-                        )}
-                      />
-                      <div className="flex flex-col gap-0.5 min-w-0">
-                        <span className="text-sm truncate">
-                          {f.overdue ? "Follow-up overdue: " : "Follow up: "}
-                          {f.jobTitle} at {f.company}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {new Date(f.followUpDate).toLocaleDateString()}
-                        </span>
-                      </div>
-                    </DropdownMenuLinkItem>
-                  ))}
-                </>
+                toastHistory.map((entry) => (
+                  <div key={entry.id} className="flex items-start gap-2 rounded-md p-2 text-sm">
+                    <span
+                      className={cn(
+                        "mt-1.5 size-1.5 rounded-full shrink-0",
+                        entry.type === "error" && "bg-destructive",
+                        entry.type === "success" && "bg-green-500",
+                        entry.type === "warning" && "bg-amber-500",
+                        (entry.type === "info" || entry.type === "message") && "bg-muted-foreground"
+                      )}
+                    />
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                      <span className="break-words">{entry.message}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(entry.timestamp).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  </div>
+                ))
               )}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </div>
+          </DialogContent>
+        </Dialog>
 
         <DropdownMenu>
           <DropdownMenuTrigger

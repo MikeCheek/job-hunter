@@ -69,7 +69,7 @@ export default function CompanyDetailPage({
   if (!company) return null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <Button
         variant="ghost"
         size="sm"

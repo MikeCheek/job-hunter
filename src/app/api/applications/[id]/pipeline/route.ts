@@ -31,8 +31,8 @@ export async function GET(
       pipeline: application.pipeline,
       applicationSteps: application.applicationSteps,
     })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch pipeline" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch pipeline" }, { status: 500 })
   }
 }
 
@@ -61,31 +61,30 @@ export async function POST(
       return NextResponse.json({ error: "Pipeline not found" }, { status: 404 })
     }
 
-    await db.applicationStep.deleteMany({ where: { applicationId: id } })
+    if (application.pipelineId === pipeline.id) {
+      // Re-assigning the same pipeline would wipe all recorded progress.
+      return NextResponse.json({ error: "This pipeline is already assigned" }, { status: 409 })
+    }
 
-    await db.applicationStep.createMany({
-      data: pipeline.steps.map((step) => ({
-        applicationId: id,
-        stepId: step.id,
-        status: "PENDING",
-      })),
-    })
-
-    const updated = await db.application.update({
-      where: { id },
-      data: { pipelineId: body.pipelineId },
-      include: {
-        pipeline: {
-          include: { steps: { orderBy: { order: "asc" } } },
+    // All-or-nothing: without a transaction a failure halfway left the
+    // application with its old steps deleted and no new ones.
+    const [, , updated] = await db.$transaction([
+      db.applicationStep.deleteMany({ where: { applicationId: id } }),
+      db.applicationStep.createMany({
+        data: pipeline.steps.map((step) => ({ applicationId: id, stepId: step.id, status: "PENDING" as const })),
+      }),
+      db.application.update({
+        where: { id },
+        data: { pipelineId: body.pipelineId },
+        include: {
+          pipeline: { include: { steps: { orderBy: { order: "asc" } } } },
+          applicationSteps: { include: { step: true } },
         },
-        applicationSteps: {
-          include: { step: true },
-        },
-      },
-    })
+      }),
+    ])
 
     return NextResponse.json(updated)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to assign pipeline" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to assign pipeline" }, { status: 500 })
   }
 }

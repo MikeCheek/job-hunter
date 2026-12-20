@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     })
 
     return NextResponse.json(tasks)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch research tasks" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch research tasks" }, { status: 500 })
   }
 }

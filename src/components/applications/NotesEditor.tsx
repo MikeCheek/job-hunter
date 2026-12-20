@@ -20,8 +20,12 @@ export function NotesEditor({
   const lastSaved = useRef(value)
 
   useEffect(() => {
-    setLocalValue(value)
-    lastSaved.current = value
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      setLocalValue(value)
+      lastSaved.current = value
+    })
   }, [value])
 
   function handleBlur() {

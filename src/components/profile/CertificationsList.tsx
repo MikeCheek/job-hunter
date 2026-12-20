@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { Plus, Pencil, Trash2, ExternalLink } from "lucide-react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { formatDateShort } from "@/lib/utils"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"

@@ -2,10 +2,11 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { MapPin, Briefcase, Building2, Sparkles, DollarSign, Languages, Star } from "lucide-react"
+import { MapPin, Briefcase, Building2, Sparkles, Banknote, Languages, Star, EyeOff, Eye } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { formatSalary } from "@/lib/salary"
 import { cn, formatRelativeTime, getScoreColor, getScoreBg } from "@/lib/utils"
 import type { Job, JobAnalysis } from "@prisma/client"
 
@@ -18,6 +19,8 @@ export function JobCard({ job }: JobCardProps) {
   const analysis = job.analysis
   const [starred, setStarred] = useState(job.starred)
   const [togglingStar, setTogglingStar] = useState(false)
+  const [hidden, setHidden] = useState(job.hidden)
+  const [togglingHidden, setTogglingHidden] = useState(false)
 
   async function handleToggleStar(e: React.MouseEvent) {
     e.stopPropagation()
@@ -39,12 +42,34 @@ export function JobCard({ job }: JobCardProps) {
     }
   }
 
+  async function handleToggleHidden(e: React.MouseEvent) {
+    e.stopPropagation()
+    if (togglingHidden) return
+    const next = !hidden
+    setHidden(next) // optimistic
+    setTogglingHidden(true)
+    try {
+      const res = await fetch(`/api/jobs/${job.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hidden: next }),
+      })
+      if (!res.ok) throw new Error("Failed")
+    } catch {
+      setHidden(!next) // revert on failure
+    } finally {
+      setTogglingHidden(false)
+    }
+  }
+
   function getSourceColor(source: string) {
     switch (source.toLowerCase()) {
       case "linkedin":
         return "bg-blue-100 text-blue-800"
       case "indeed":
         return "bg-purple-100 text-purple-800"
+      case "adzuna":
+        return "bg-green-100 text-green-800"
       default:
         return "bg-gray-100 text-gray-800"
     }
@@ -62,11 +87,21 @@ export function JobCard({ job }: JobCardProps) {
               <button
                 type="button"
                 onClick={handleToggleStar}
-                className="shrink-0 text-muted-foreground hover:text-amber-500 disabled:opacity-50"
+                className="shrink-0 text-muted-foreground hover:text-amber-500 disabled:opacity-50 pointer-coarse:-m-3 pointer-coarse:p-3"
                 title={starred ? "Unstar this job" : "Star this job for quick access"}
               >
                 <Star className={cn("size-4", starred && "fill-amber-500 text-amber-500")} />
               </button>
+              {job.jobSourceId && (
+                <button
+                  type="button"
+                  onClick={handleToggleHidden}
+                  className="shrink-0 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                  title={hidden ? "Unhide — show in the main jobs list" : "Hide from the main jobs list"}
+                >
+                  {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4 text-green-600" />}
+                </button>
+              )}
               <h3 className="font-medium leading-snug truncate">{job.title}</h3>
             </div>
             {analysis ? (
@@ -106,12 +141,10 @@ export function JobCard({ job }: JobCardProps) {
             </div>
           )}
 
-          {job.salaryMin && job.salaryMax && (
+          {formatSalary(job) && (
             <div className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
-              <DollarSign className="size-3.5 shrink-0" />
-              <span>
-                {job.salaryMin.toLocaleString()} - {job.salaryMax.toLocaleString()} {job.currency || "USD"}
-              </span>
+              <Banknote className="size-3.5 shrink-0" />
+              <span>{formatSalary(job)}</span>
             </div>
           )}
 
@@ -130,7 +163,7 @@ export function JobCard({ job }: JobCardProps) {
             {job.originalLanguage && (
               <Badge variant="outline" className="text-xs gap-1 border-amber-500/40 text-amber-700 dark:text-amber-500">
                 <Languages className="size-3" />
-                Translated from {job.originalLanguage}
+                {job.textState ? "In" : "Translated from"} {job.originalLanguage}
               </Badge>
             )}
             <Badge className={cn("text-xs", getSourceColor(job.source))}>
