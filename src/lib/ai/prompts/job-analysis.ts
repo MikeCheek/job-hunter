@@ -1,19 +1,20 @@
-export function buildJobAnalysisPrompt(job: any, profile: any): string {
+import type { FullProfile, JobForPrompt } from "@/types"
+import { formatProfileForPrompt } from "./profile-context"
+
+export function buildJobAnalysisPrompt(job: JobForPrompt, profile: FullProfile): string {
   return `You are an expert career advisor and job matching specialist. Analyze the fit between the following job posting and candidate profile.
 
 ## Job Posting
 - Title: ${job.title ?? "N/A"}
 - Company: ${job.company ?? "N/A"}
 - Location: ${job.location ?? "N/A"}
-- Description: ${job.description ?? "N/A"}
-- Requirements: ${Array.isArray(job.requirements) ? job.requirements.join(", ") : job.requirements ?? "N/A"}
+- Description: ${(job.description || "N/A").slice(0, 6000)}
+- Requirements: ${job.requirements && job.requirements.length > 0 ? job.requirements.join(", ") : "N/A"}
 
 ## Candidate Profile
-- Name: ${profile.name ?? "N/A"}
-- Skills: ${Array.isArray(profile.skills) ? profile.skills.join(", ") : "N/A"}
-- Experience: ${Array.isArray(profile.experience) ? JSON.stringify(profile.experience) : "N/A"}
-- Education: ${Array.isArray(profile.education) ? JSON.stringify(profile.education) : "N/A"}
-- Projects: ${Array.isArray(profile.projects) ? JSON.stringify(profile.projects) : "N/A"}
+${formatProfileForPrompt(profile)}
+
+The posting may not be in English: judge it on what it says, and answer in English.
 
 Analyze the match and return a JSON object with the following structure:
 {

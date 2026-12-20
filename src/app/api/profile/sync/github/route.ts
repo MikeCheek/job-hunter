@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { decryptSecret } from "@/lib/secrets"
 import { GitHubSync } from "@/lib/services/profile-sync/github"
 
 export async function POST(req: NextRequest) {
@@ -10,7 +11,7 @@ export async function POST(req: NextRequest) {
     const settings = profile
       ? await db.userSettings.findUnique({ where: { profileId: profile.id } })
       : null
-    const token = settings?.githubToken || process.env.GITHUB_TOKEN || undefined
+    const token = decryptSecret(settings?.githubToken) || process.env.GITHUB_TOKEN || undefined
 
     let username = body.username as string | undefined
     const githubSync = new GitHubSync()

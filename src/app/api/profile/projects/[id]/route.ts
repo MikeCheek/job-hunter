@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Prisma } from "@prisma/client"
 
 export async function PUT(
   req: NextRequest,
@@ -9,7 +10,7 @@ export async function PUT(
     const { id } = await params
     const body = await req.json()
 
-    const data: Record<string, any> = {}
+    const data: Prisma.ProjectUpdateInput = {}
     if (body.name !== undefined) data.name = body.name
     if (body.description !== undefined) data.description = body.description || null
     if (body.url !== undefined) data.url = body.url || null
@@ -25,8 +26,8 @@ export async function PUT(
     })
 
     return NextResponse.json(project)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update project" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update project" }, { status: 500 })
   }
 }
 
@@ -38,7 +39,7 @@ export async function DELETE(
     const { id } = await params
     await db.project.delete({ where: { id } })
     return NextResponse.json({ ok: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete project" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete project" }, { status: 500 })
   }
 }

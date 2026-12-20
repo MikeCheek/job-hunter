@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Education, Prisma } from "@prisma/client"
 
-function serializeEducation(edu: any) {
+function serializeEducation(edu: Education) {
   return {
     ...edu,
     startDate: edu.startDate ? new Date(edu.startDate).toISOString() : null,
@@ -17,7 +18,7 @@ export async function PUT(
     const { id } = await params
     const body = await req.json()
 
-    const data: Record<string, any> = {}
+    const data: Prisma.EducationUpdateInput = {}
     if (body.institution !== undefined) data.institution = body.institution
     if (body.degree !== undefined) data.degree = body.degree
     if (body.field !== undefined) data.field = body.field || null
@@ -32,8 +33,8 @@ export async function PUT(
     })
 
     return NextResponse.json(serializeEducation(education))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update education" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update education" }, { status: 500 })
   }
 }
 
@@ -45,7 +46,7 @@ export async function DELETE(
     const { id } = await params
     await db.education.delete({ where: { id } })
     return NextResponse.json({ ok: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete education" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete education" }, { status: 500 })
   }
 }

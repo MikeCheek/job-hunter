@@ -1,7 +1,24 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Profile } from "@prisma/client"
+import type { FullProfile } from "@/types"
 
-function mapProfileToForm(profile: any) {
+type ProfileWithCounts = Profile & Partial<Pick<FullProfile, "skills" | "experiences" | "projects" | "education" | "certifications">>
+type EditableProfileFields = Partial<
+  Pick<Profile, "name" | "email" | "phone" | "location" | "summary" | "linkedInUrl" | "githubUsername" | "portfolioUrl" | "profilePictureUrl">
+>
+
+// Accepts either a bare username or a GitHub profile URL and returns just
+// the username — GitHub sync uses this value directly as the username.
+function toGithubUsername(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const match = trimmed.match(/github\.com\/([A-Za-z0-9-]+)/i)
+  return (match ? match[1] : trimmed.replace(/^@/, "")).replace(/\/+$/, "") || null
+}
+
+function mapProfileToForm(profile: ProfileWithCounts) {
   const nameParts = (profile.name || "").split(" ")
   return {
     id: profile.id,
@@ -12,7 +29,8 @@ function mapProfileToForm(profile: any) {
     location: profile.location || "",
     summary: profile.summary || "",
     linkedinUrl: profile.linkedInUrl || "",
-    githubUrl: profile.githubUsername || "",
+    // The column stores a bare username; the form field is a URL.
+    githubUrl: profile.githubUsername ? `https://github.com/${profile.githubUsername}` : "",
     portfolioUrl: profile.portfolioUrl || "",
     githubUsername: profile.githubUsername || "",
     profilePictureUrl: profile.profilePictureUrl || "",
@@ -42,7 +60,7 @@ export async function GET() {
     }
 
     return NextResponse.json(mapProfileToForm(profile))
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: "Failed to fetch profile" }, { status: 500 })
   }
 }
@@ -53,7 +71,7 @@ export async function PUT(req: NextRequest) {
 
     const existing = await db.profile.findFirst()
 
-    const dbData: Record<string, any> = {}
+    const dbData: EditableProfileFields = {}
 
     if (body.name !== undefined) {
       dbData.name = body.name
@@ -67,8 +85,11 @@ export async function PUT(req: NextRequest) {
     if (body.summary !== undefined) dbData.summary = body.summary || null
     if (body.linkedinUrl !== undefined) dbData.linkedInUrl = body.linkedinUrl || null
     if (body.linkedInUrl !== undefined) dbData.linkedInUrl = body.linkedInUrl || null
-    if (body.githubUrl !== undefined) dbData.githubUsername = body.githubUrl || null
-    if (body.githubUsername !== undefined) dbData.githubUsername = body.githubUsername || null
+    // githubUrl (from the form) and githubUsername both map to the same
+    // column; whichever is non-empty wins, normalized to a bare username.
+    if (body.githubUrl !== undefined || body.githubUsername !== undefined) {
+      dbData.githubUsername = toGithubUsername(body.githubUsername) ?? toGithubUsername(body.githubUrl)
+    }
     if (body.portfolioUrl !== undefined) dbData.portfolioUrl = body.portfolioUrl || null
     if (body.profilePictureUrl !== undefined) dbData.profilePictureUrl = body.profilePictureUrl || null
 

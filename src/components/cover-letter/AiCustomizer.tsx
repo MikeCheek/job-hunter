@@ -21,7 +21,6 @@ interface AiCustomizerProps {
   initialJobId?: string;
   isGenerating?: boolean;
   generationProgress?: string;
-  changes?: { field: string; before: string; after: string }[];
 }
 
 const toneOptions = [
@@ -36,7 +35,6 @@ export default function AiCustomizer({
   initialJobId,
   isGenerating = false,
   generationProgress,
-  changes,
 }: AiCustomizerProps) {
   const [jobs, setJobs] = useState<SavedJob[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>(initialJobId || "");
@@ -116,32 +114,6 @@ export default function AiCustomizer({
           </Button>
         </CardContent>
       </Card>
-
-      {changes && changes.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Changes Made</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {changes.map((change, i) => (
-                <div key={i} className="border rounded-md p-3">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
-                    <div className="bg-destructive/10 p-2 rounded">
-                      <span className="text-xs font-medium text-destructive">Before:</span>
-                      <p className="mt-1">{change.before}</p>
-                    </div>
-                    <div className="bg-green-500/10 p-2 rounded">
-                      <span className="text-xs font-medium text-green-600">After:</span>
-                      <p className="mt-1">{change.after}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

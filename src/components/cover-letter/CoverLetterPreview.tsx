@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download, Maximize2, Minimize2, FileCode2, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { PdfFrame } from "@/components/shared/PdfFrame";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface CoverLetterPreviewProps {
@@ -27,7 +28,7 @@ export default function CoverLetterPreview({
   return (
     <Card className={`h-full flex flex-col ${isFullscreen ? "fixed inset-0 z-50" : ""}`}>
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-lg">Cover Letter Preview</CardTitle>
           <div className="flex items-center gap-2">
             {onEditLatex && (
@@ -59,20 +60,16 @@ export default function CoverLetterPreview({
       <CardContent className="flex-1 overflow-hidden">
         {pdfUrl ? (
           <ScrollArea className="h-full">
-            <iframe
-              src={pdfUrl}
-              className="w-full h-[600px] border rounded-md"
-              title="Cover Letter Preview"
-            />
+            <PdfFrame src={pdfUrl} title="Cover Letter Preview" />
           </ScrollArea>
         ) : (
-          <div className="h-full min-h-[400px] border rounded-md flex items-center justify-center bg-muted/50">
+          <div className="h-full min-h-[400px] border rounded-md flex items-start justify-center px-4 pt-24 bg-muted/50">
             <div className="text-center text-muted-foreground space-y-3">
               <FileCode2 className="h-12 w-12 mx-auto opacity-50" />
               <div>
                 <p>No PDF compiled yet</p>
                 <p className="text-sm">
-                  The content on the left is ready — compile it to see the actual PDF
+                  The text in the editor is ready. Compile it to see the PDF.
                 </p>
               </div>
               {onCompile && (

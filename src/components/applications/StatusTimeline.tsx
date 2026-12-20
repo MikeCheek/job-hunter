@@ -7,21 +7,6 @@ interface StatusTimelineProps {
   currentStatus: string
 }
 
-const STATUS_ORDER = [
-  "SAVED",
-  "REVIEWING",
-  "READY_TO_APPLY",
-  "APPLIED",
-  "INTERVIEW_SCHEDULED",
-  "INTERVIEW_COMPLETED",
-  "TECHNICAL_ASSESSMENT",
-  "OFFER_RECEIVED",
-  "NEGOTIATING",
-  "ACCEPTED",
-  "REJECTED",
-  "WITHDRAWN",
-]
-
 function getStatusLabel(status: string) {
   return status.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 }

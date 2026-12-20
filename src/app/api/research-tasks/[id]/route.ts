@@ -14,7 +14,7 @@ export async function GET(
       return NextResponse.json({ error: "Task not found" }, { status: 404 })
     }
     return NextResponse.json(task)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch task" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch task" }, { status: 500 })
   }
 }

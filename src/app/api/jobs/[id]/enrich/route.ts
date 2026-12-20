@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { AiService } from "@/lib/ai"
-import { enrichJobDescription, isDescriptionThin } from "@/lib/services/job-enrichment"
+import { getAiService } from "@/lib/ai"
+import { finishJobText, isDescriptionThin, isTextUnfinished, readAd, saveAdReading } from "@/lib/services/job-enrichment"
 
+// Completes a job's text: reads the ad if it's missing, then translates or
+// cleans it up. The job's page calls this when it's opened.
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -10,53 +12,31 @@ export async function POST(
   try {
     const { id } = await params
 
-    const job = await db.job.findUnique({ where: { id } })
+    let job = await db.job.findUnique({ where: { id } })
     if (!job) {
       return NextResponse.json({ error: "Job not found" }, { status: 404 })
     }
 
-    if (!isDescriptionThin(job.description)) {
-      return NextResponse.json(job)
+    const verify = req.nextUrl.searchParams.get("verify") === "1"
+    if (verify && !job.sourceUrl) {
+      return NextResponse.json({ error: "This job has no source link to check." }, { status: 422 })
     }
-
-    const settings = await db.userSettings.findFirst()
-    const hasAi = Boolean(
-      settings && (process.env.OPENROUTER_API_KEY || settings.defaultAiProvider === "ollama")
-    )
-    let aiService: AiService | null = null
-    if (hasAi) {
-      try {
-        aiService = new AiService(settings!)
-      } catch {
-        aiService = null
-      }
+    if (verify || isDescriptionThin(job.description)) {
+      const result = await readAd(job.sourceUrl, `[enrich:${id}]`)
+      job = await saveAdReading(job, result)
+      if (verify) return NextResponse.json({
+        checked: Boolean(result.checkedAt),
+        problem: result.checkedAt ? null : result.problem ?? "The original listing could not be verified.",
+      })
     }
+    if (!isTextUnfinished(job)) return NextResponse.json(job)
 
-    const result = await enrichJobDescription(job.sourceUrl, job.description, aiService, `[enrich:${id}]`)
-    if (!result.enriched) {
-      return NextResponse.json(job)
-    }
-
-    const updated = await db.job.update({
-      where: { id },
-      data: {
-        description: result.description,
-        requirements: result.requirements ?? job.requirements,
-        responsibilities: result.responsibilities ?? job.responsibilities,
-        salaryMin: result.salaryMin ?? undefined,
-        salaryMax: result.salaryMax ?? undefined,
-        jobType: result.jobType ?? undefined,
-        seniorityLevel: result.seniorityLevel ?? undefined,
-        remote: result.remote ?? undefined,
-        originalLanguage: result.originalLanguage ?? undefined,
-        originalDescription: result.originalDescription ?? undefined,
-      },
-    })
-
-    return NextResponse.json(updated)
+    const { ai, reason } = await getAiService()
+    if (!ai) return NextResponse.json({ error: reason }, { status: 400 })
+    return NextResponse.json(await finishJobText(job, ai))
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to enrich job"
     console.error("Job enrichment failed:", error)
-    return NextResponse.json({ error: message }, { status: 400 })
+    return NextResponse.json({ error: message }, { status: 502 })
   }
 }

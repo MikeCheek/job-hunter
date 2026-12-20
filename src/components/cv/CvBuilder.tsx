@@ -2,17 +2,20 @@
 
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Check, FileText, Sparkles, Download, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { JobCombobox } from "@/components/jobs/JobCombobox";
+import { GenerationFailed, GenerationNotice, readReport, type GenerationReport } from "@/components/shared/GenerationStatus";
+import { RuleListEditor } from "@/components/shared/RuleListEditor";
 import { cn } from "@/lib/utils";
 import TemplateSelector from "./TemplateSelector";
 import CvEditor from "./CvEditor";
 import CvPreview from "./CvPreview";
 import AiCustomizer from "./AiCustomizer";
+import { DEFAULT_CV_RULES } from "@/lib/services/latex/rules"
 
 interface CvBuilderProps {
   onSaved?: (id: string) => void;
@@ -32,6 +35,7 @@ const steps = [
   { id: 4, label: "Download", icon: Download },
 ];
 
+
 export default function CvBuilder({ onSaved }: CvBuilderProps) {
   const searchParams = useSearchParams();
   const [currentStep, setCurrentStep] = useState(1);
@@ -40,10 +44,47 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
   const [selectedJobId, setSelectedJobId] = useState<string>(searchParams.get("jobId") || "");
   const [latexCode, setLatexCode] = useState("");
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  // True when the LaTeX was edited after the last compile — downloading must
+  // recompile first, otherwise you'd get the old PDF.
+  const [pdfStale, setPdfStale] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState("");
-  const [changes, setChanges] = useState<{ field: string; before: string; after: string }[]>([]);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [report, setReport] = useState<GenerationReport | null>(null);
   const [cvId, setCvId] = useState<string | null>(null);
+  const [cvRules, setCvRules] = useState<string[]>(DEFAULT_CV_RULES);
+  const [ruleInput, setRuleInput] = useState("");
+
+  useEffect(() => {
+    async function fetchRules() {
+      try {
+        const res = await fetch("/api/settings");
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.cvRules) && data.cvRules.length > 0) {
+            setCvRules(data.cvRules);
+          }
+        }
+      } catch {
+        // Keep the defaults if this fails — not worth blocking the page over
+      }
+    }
+    fetchRules();
+  }, []);
+
+  function addRule(value: string) {
+    if (!value.trim()) return;
+    setCvRules((prev) => [...prev, value.trim()]);
+    setRuleInput("");
+  }
+
+  function removeRule(index: number) {
+    setCvRules((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function resetRules() {
+    setCvRules([...DEFAULT_CV_RULES]);
+  }
 
   useEffect(() => {
     async function fetchJobs() {
@@ -67,13 +108,14 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
     if (!selectedTemplateId || !selectedJobId) return;
     setCurrentStep(2);
     setIsGenerating(true);
-    setGenerationProgress("Initializing AI...");
+    setGenerationError(null);
+    setGenerationProgress("Reading the job and writing the text. This can take a minute or two with a local model.");
 
     try {
       const res = await fetch("/api/cv/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ templateId: selectedTemplateId, jobId: selectedJobId }),
+        body: JSON.stringify({ templateId: selectedTemplateId, jobId: selectedJobId, rules: cvRules }),
       });
 
       if (!res.ok) {
@@ -83,12 +125,13 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       const data = await res.json();
 
       setLatexCode(data.latex);
-      setPdfUrl(data.pdfUrl);
+      setPdfUrl(data.pdfUrl ?? null);
       setCvId(data.cvVersionId);
-      setChanges(data.changes || []);
+      setPdfStale(false);
+      setReport(readReport(data));
       setCurrentStep(3);
     } catch (err) {
-      setGenerationProgress(err instanceof Error ? err.message : "Error occurred. Please try again.");
+      setGenerationError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setIsGenerating(false);
     }
@@ -106,7 +149,8 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
           templateId: selectedTemplateId,
           jobId,
           focusAreas,
-          existingLatex: latexCode,
+          rules: cvRules,
+          versionId: cvId,
         }),
       });
 
@@ -117,10 +161,11 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       const data = await res.json();
 
       setLatexCode(data.latex);
-      setPdfUrl(data.pdfUrl);
-      setChanges(data.changes || []);
+      setPdfUrl(data.pdfUrl ?? null);
+      setPdfStale(false);
+      setReport(readReport(data));
     } catch (err) {
-      setGenerationProgress(err instanceof Error ? err.message : "Error occurred. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setIsGenerating(false);
     }
@@ -137,7 +182,8 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
         body: JSON.stringify({
           templateId: selectedTemplateId,
           jobId: selectedJobId,
-          existingLatex: latexCode,
+          versionId: cvId,
+          rules: cvRules,
         }),
       });
 
@@ -148,10 +194,11 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       const data = await res.json();
 
       setLatexCode(data.latex);
-      setPdfUrl(data.pdfUrl);
-      setChanges(data.changes || []);
+      setPdfUrl(data.pdfUrl ?? null);
+      setPdfStale(false);
+      setReport(readReport(data));
     } catch (err) {
-      setGenerationProgress(err instanceof Error ? err.message : "Error occurred. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setIsGenerating(false);
     }
@@ -168,6 +215,7 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
           id: cvId,
           latexCode,
           templateId: selectedTemplateId,
+          rules: cvRules,
         }),
       });
 
@@ -177,7 +225,11 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       }
       const data = await res.json();
       setCvId(data.id);
-      setPdfUrl(data.pdfUrl);
+      setPdfUrl(data.pdfUrl ?? null);
+      setPdfStale(false);
+      // Saving can make the text smaller to fit on one page.
+      if (data.latexCode) setLatexCode(data.latexCode);
+      if (data.notice) toast.warning(data.notice, { duration: 8000 });
       onSaved?.(data.id);
       toast.success("CV saved and PDF compiled");
       return data.pdfUrl as string;
@@ -188,7 +240,7 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
   };
 
   const handleDownload = async () => {
-    let url = pdfUrl;
+    let url = pdfStale ? null : pdfUrl;
     if (!url) {
       // No compiled PDF yet — compile (and save) on the way to
       // downloading, rather than requiring a separate Save click first.
@@ -232,6 +284,27 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
             selectedTemplateId={selectedTemplateId}
             onSelect={handleTemplateSelect}
           />
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">CV Rules</CardTitle>
+              <CardDescription>
+                These are sent as instructions to the AI on every generation — adjust them here for
+                just this CV, or manage the defaults in Settings.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <RuleListEditor
+                label=""
+                rules={cvRules}
+                input={ruleInput}
+                onInputChange={setRuleInput}
+                onAdd={addRule}
+                onRemove={removeRule}
+                onReset={resetRules}
+                placeholder="e.g., Maximum 2 pages for senior roles"
+              />
+            </CardContent>
+          </Card>
           <div className="flex justify-end">
             <Button
               onClick={handleProceedToGenerate}
@@ -244,7 +317,16 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
         </div>
       )}
 
-      {currentStep === 2 && (
+      {currentStep === 2 && generationError && (
+        <GenerationFailed
+          label="CV"
+          message={generationError}
+          onRetry={handleProceedToGenerate}
+          onBack={() => setCurrentStep(1)}
+        />
+      )}
+
+      {currentStep === 2 && !generationError && (
         <Card>
           <CardContent className="py-12">
             <div className="text-center space-y-4">
@@ -257,48 +339,53 @@ export default function CvBuilder({ onSaved }: CvBuilderProps) {
       )}
 
       {currentStep === 3 && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2">
-            <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
-              <div className="xl:col-span-3">
-                <CvPreview
-                  latexCode={latexCode}
-                  pdfUrl={pdfUrl}
-                  onDownload={handleDownload}
-                  onCompile={handleSave}
-                  isCompiling={isCompiling}
-                />
-              </div>
-              <div className="xl:col-span-2">
-                <CvEditor
-                  latexCode={latexCode}
-                  onChange={setLatexCode}
-                  onRegenerate={handleRegenerate}
-                  isRegenerating={isGenerating}
-                />
+        <div className="space-y-4">
+          <GenerationNotice label="CV" report={report} onRetry={handleRegenerate} isGenerating={isGenerating} />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2">
+              <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
+                <div className="xl:col-span-3">
+                  <CvPreview
+                    latexCode={latexCode}
+                    pdfUrl={pdfUrl}
+                    onDownload={handleDownload}
+                    onCompile={handleSave}
+                    isCompiling={isCompiling}
+                  />
+                </div>
+                <div className="xl:col-span-2">
+                  <CvEditor
+                    latexCode={latexCode}
+                    onChange={(value: string) => {
+                      setLatexCode(value);
+                      setPdfStale(true);
+                    }}
+                    onRegenerate={handleRegenerate}
+                    isRegenerating={isGenerating}
+                  />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="space-y-4">
-            <AiCustomizer
-              onCustomize={handleCustomize}
-              isGenerating={isGenerating}
-              generationProgress={generationProgress}
-              changes={changes}
-              initialJobId={selectedJobId}
-            />
-            <div className="flex gap-2">
-              <Button className="flex-1" onClick={handleSave}>
-                Save Version
-              </Button>
-              <Button variant="outline" onClick={handleDownload} disabled={isCompiling}>
-                {isCompiling ? (
-                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4 mr-1" />
-                )}
-                {isCompiling ? "Compiling..." : "Download"}
-              </Button>
+            <div className="space-y-4">
+              <AiCustomizer
+                onCustomize={handleCustomize}
+                isGenerating={isGenerating}
+                generationProgress={generationProgress}
+                initialJobId={selectedJobId}
+              />
+              <div className="flex gap-2">
+                <Button className="flex-1" onClick={handleSave}>
+                  Save Version
+                </Button>
+                <Button variant="outline" onClick={handleDownload} disabled={isCompiling}>
+                  {isCompiling ? (
+                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4 mr-1" />
+                  )}
+                  {isCompiling ? "Compiling..." : "Download"}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

@@ -1,12 +1,22 @@
 import { LinkedInScraper } from "./linkedin";
 import { IndeedScraper } from "./indeed";
-import { ManualJobService } from "./manual";
+import { searchAdzuna, type AdzunaKeys } from "./adzuna";
+import { SourceUnavailableError } from "./unavailable";
 
 export interface JobSearchParams {
   keywords: string;
   location?: string;
   page?: number;
+  // How many pages to read, for sources that give few results at a time.
+  pages?: number;
+  seniorityLevel?: string | null;
+  jobType?: string | null;
+  remote?: boolean | null;
+  indeedDomain?: string | null;
+  adzuna?: AdzunaKeys | null;
 }
+
+export { normalizeSeniority, normalizeJobType, seniorityLabel, type SeniorityBucket, type JobTypeBucket } from "./normalize";
 
 export interface JobSearchResult {
   id: string;
@@ -17,7 +27,13 @@ export interface JobSearchResult {
   url: string;
   source: string;
   postedAt?: string;
-  salary?: string;
+  // The description is only the beginning of the ad.
+  isSnippet?: boolean;
+  jobType?: string;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  currency?: string;
+  salaryPeriod?: string;
 }
 
 // Job boards show posting dates as relative text ("2 days ago", "Just
@@ -63,12 +79,10 @@ export function parseRelativeDate(text: string | undefined): string | undefined 
 export class JobSearchService {
   private linkedinScraper: LinkedInScraper;
   private indeedScraper: IndeedScraper;
-  private manualService: ManualJobService;
 
   constructor() {
     this.linkedinScraper = new LinkedInScraper();
     this.indeedScraper = new IndeedScraper();
-    this.manualService = new ManualJobService();
   }
 
   async searchLinkedIn(params: JobSearchParams): Promise<JobSearchResult[]> {
@@ -79,17 +93,16 @@ export class JobSearchService {
     return this.indeedScraper.search(params);
   }
 
-  async addManualJob(description: string): Promise<JobSearchResult> {
-    return this.manualService.parseJobDescription(description);
-  }
-
   async search(params: JobSearchParams & { sources?: string[] }): Promise<{
     results: JobSearchResult[];
     sourceErrors: Record<string, string>;
+    // Sources there's no point in asking again; true if waiting can help.
+    unavailable: Record<string, boolean>;
   }> {
     const sources = params.sources || ["linkedin", "indeed"];
     const results: JobSearchResult[] = [];
     const sourceErrors: Record<string, string> = {};
+    const unavailable: Record<string, boolean> = {};
 
     const labeled = sources.map((source) => {
       switch (source) {
@@ -97,6 +110,8 @@ export class JobSearchService {
           return { source, promise: this.searchLinkedIn(params) };
         case "indeed":
           return { source, promise: this.searchIndeed(params) };
+        case "adzuna":
+          return { source, promise: searchAdzuna(params, params.adzuna) };
         default:
           return { source, promise: Promise.resolve([]) };
       }
@@ -110,11 +125,12 @@ export class JobSearchService {
         const source = labeled[i].source;
         const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
         sourceErrors[source] = message;
+        if (result.reason instanceof SourceUnavailableError) unavailable[source] = result.reason.limited;
         console.warn(`${source} job search failed:`, message);
       }
     });
 
-    return { results, sourceErrors };
+    return { results, sourceErrors, unavailable };
   }
 }
 

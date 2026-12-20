@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface AnalysisJob {
   id: string
@@ -23,7 +24,7 @@ export function SkillGapOverview() {
   useEffect(() => {
     async function fetchSkillGaps() {
       try {
-        const res = await fetch("/api/jobs")
+        const res = await sharedFetch("/api/jobs")
         if (!res.ok) throw new Error("Failed")
         const data: AnalysisJob[] = await res.json()
 

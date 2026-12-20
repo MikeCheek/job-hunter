@@ -33,8 +33,8 @@ export async function POST(
     })
 
     return NextResponse.json(step)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to add step" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to add step" }, { status: 500 })
   }
 }
 
@@ -50,12 +50,12 @@ export async function PUT(
       return NextResponse.json({ error: "Steps array is required" }, { status: 400 })
     }
 
-    for (const s of body.steps) {
-      await db.recruitmentStep.update({
-        where: { id: s.id },
-        data: { order: s.order },
-      })
-    }
+    // Scoped to this pipeline's steps and applied atomically.
+    await db.$transaction(
+      body.steps.map((s: { id: string; order: number }) =>
+        db.recruitmentStep.updateMany({ where: { id: s.id, pipelineId: id }, data: { order: s.order } })
+      )
+    )
 
     const pipeline = await db.recruitmentPipeline.findUnique({
       where: { id },
@@ -63,7 +63,7 @@ export async function PUT(
     })
 
     return NextResponse.json(pipeline)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to reorder steps" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to reorder steps" }, { status: 500 })
   }
 }

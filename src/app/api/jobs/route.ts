@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { normalizeCurrency, normalizePeriod, parseAmount } from "@/lib/salary"
+import type { Prisma } from "@prisma/client"
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
-    const where: any = {}
+    const where: Prisma.JobWhereInput = {}
 
     const company = searchParams.get("company")
     if (company) {
@@ -35,15 +37,80 @@ export async function GET(req: NextRequest) {
       ]
     }
 
-    const jobs = await db.job.findMany({
+    const hidden = searchParams.get("hidden")
+    if (hidden === "true" || hidden === "false") {
+      where.hidden = hidden === "true"
+    }
+
+    // List views never render the long text fields, and they're by far the
+    // bulk of the payload (full descriptions, original-language copies).
+    // They're omitted unless ?full=true is passed; the job detail page
+    // fetches /api/jobs/[id], which always returns everything.
+    const full = searchParams.get("full") === "true"
+    const select = full
+      ? undefined
+      : {
+          id: true,
+          externalId: true,
+          title: true,
+          company: true,
+          location: true,
+          salaryMin: true,
+          salaryMax: true,
+          currency: true,
+          salaryPeriod: true,
+          jobType: true,
+          seniorityLevel: true,
+          starred: true,
+          remote: true,
+          originalLanguage: true,
+          source: true,
+          sourceUrl: true,
+          jobSourceId: true,
+          hidden: true,
+          postedDate: true,
+          scrapedAt: true,
+          createdAt: true,
+          updatedAt: true,
+          analysis: true,
+        }
+
+    // Optional pagination: ?limit=50&cursor=<last id from previous page>.
+    const limitParam = parseInt(searchParams.get("limit") || "", 10)
+    const take = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 500) : undefined
+    const cursor = searchParams.get("cursor")
+
+    const page = {
       where,
-      include: { analysis: true },
-      orderBy: { createdAt: "desc" },
-    })
+      orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+      ...(take && { take }),
+      ...(take && cursor && { cursor: { id: cursor }, skip: 1 }),
+    }
+    const jobs = select
+      ? await db.job.findMany({ ...page, select })
+      : await db.job.findMany({ ...page, include: { analysis: true } })
 
     return NextResponse.json(jobs)
   } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch jobs" }, { status: 400 })
+    console.error("Failed to fetch jobs:", error)
+    return NextResponse.json({ error: "Failed to fetch jobs" }, { status: 500 })
+  }
+}
+
+// The form sends its numbers as text.
+function salaryColumns(body: Record<string, unknown>) {
+  const amount = (value: unknown) => {
+    const parsed = typeof value === "number" ? value : typeof value === "string" ? parseAmount(value) : null
+    return parsed && parsed > 0 ? Math.round(parsed) : null
+  }
+  const salaryMin = amount(body.salaryMin)
+  const salaryMax = amount(body.salaryMax)
+  if (salaryMin === null && salaryMax === null) return {}
+  return {
+    salaryMin,
+    salaryMax,
+    currency: normalizeCurrency(typeof body.currency === "string" ? body.currency : null),
+    salaryPeriod: normalizePeriod(body.salaryPeriod),
   }
 }
 
@@ -62,9 +129,7 @@ export async function POST(req: NextRequest) {
       description: body.description || "",
       requirements: body.requirements || [],
       responsibilities: body.responsibilities || [],
-      salaryMin: body.salaryMin,
-      salaryMax: body.salaryMax,
-      currency: body.currency,
+      ...salaryColumns(body),
       jobType: body.jobType,
       seniorityLevel: body.seniorityLevel,
       remote: body.remote,
@@ -83,6 +148,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(job)
   } catch (error) {
-    return NextResponse.json({ error: "Failed to create job" }, { status: 400 })
+    console.error("Failed to create job:", error)
+    return NextResponse.json({ error: "Failed to create job" }, { status: 500 })
   }
 }

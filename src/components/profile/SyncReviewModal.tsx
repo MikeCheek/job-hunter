@@ -82,7 +82,7 @@ interface SyncReviewModalProps {
     skills: string[]
     experiences: SyncExperienceItem[]
     education: SyncEducationItem[]
-    merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: any }>
+    merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: unknown }>
   }) => void
   isImporting?: boolean
 }
@@ -144,16 +144,20 @@ export function SyncReviewModal({
   // else defaults to "add". Runs fresh whenever a new set of results comes in.
   useEffect(() => {
     if (!open) return
-    setSelectedSkills(new Set(skills))
-    setProjectActions(
-      new Map(projects.map((_, i) => [i, projectMatches[i] ? projectMatches[i]!.item.id : "add"]))
-    )
-    setExperienceActions(
-      new Map(experiences.map((_, i) => [i, experienceMatches[i] ? experienceMatches[i]!.item.id : "add"]))
-    )
-    setEducationActions(
-      new Map(education.map((_, i) => [i, educationMatches[i] ? educationMatches[i]!.item.id : "add"]))
-    )
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      setSelectedSkills(new Set(skills))
+      setProjectActions(
+        new Map(projects.map((_, i) => [i, projectMatches[i] ? projectMatches[i]!.item.id : "add"]))
+      )
+      setExperienceActions(
+        new Map(experiences.map((_, i) => [i, experienceMatches[i] ? experienceMatches[i]!.item.id : "add"]))
+      )
+      setEducationActions(
+        new Map(education.map((_, i) => [i, educationMatches[i] ? educationMatches[i]!.item.id : "add"]))
+      )
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, projects, skills, experiences, education])
 
@@ -170,7 +174,7 @@ export function SyncReviewModal({
     const newProjects: SyncProjectItem[] = []
     const newExperiences: SyncExperienceItem[] = []
     const newEducation: SyncEducationItem[] = []
-    const merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: any }> = []
+    const merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: unknown }> = []
 
     projects.forEach((p, i) => {
       const action = projectActions.get(i) ?? "add"

@@ -9,7 +9,7 @@ export async function DELETE(
     const { id } = await params
     await db.savedSearch.delete({ where: { id } })
     return NextResponse.json({ success: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete saved search" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete saved search" }, { status: 500 })
   }
 }

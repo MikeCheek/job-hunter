@@ -7,13 +7,18 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const keywords: string[] = body.keywords || []
     const locations: string[] = body.locations || []
-    const sources: string[] = body.sources && body.sources.length > 0 ? body.sources : ["linkedin", "indeed"]
+    const sources: string[] = body.sources && body.sources.length > 0 ? body.sources : ["linkedin"]
     const autoFetchDetails: boolean = body.autoFetchDetails ?? true
     const autoAnalyze: boolean = body.autoAnalyze ?? true
 
     if (keywords.length === 0) {
       return NextResponse.json({ error: "Keywords array is required" }, { status: 400 })
     }
+
+    const seniorityLevel: string | null = typeof body.seniorityLevel === "string" && body.seniorityLevel ? body.seniorityLevel : null
+    const jobType: string | null = typeof body.jobType === "string" && body.jobType ? body.jobType : null
+    const thorough = body.thorough === true
+    const remote: boolean | null = typeof body.remote === "boolean" ? body.remote : null
 
     const task = await db.researchTask.create({
       data: {
@@ -22,11 +27,12 @@ export async function POST(req: NextRequest) {
         locations,
         sources,
         prompt: body.prompt || null,
-        seniorityLevel: body.seniorityLevel || null,
-        jobType: body.jobType || null,
-        remote: typeof body.remote === "boolean" ? body.remote : null,
+        seniorityLevel,
+        jobType,
+        remote,
         autoFetchDetails,
         autoAnalyze,
+        thorough,
       },
     })
 
@@ -34,7 +40,7 @@ export async function POST(req: NextRequest) {
     // the response below is sent, independent of the request that
     // started it. The frontend polls /api/research-tasks/[id] for
     // progress instead of waiting on this HTTP call.
-    runResearchTask(task.id, { keywords, locations, sources, autoFetchDetails, autoAnalyze }).catch((err) => {
+    runResearchTask(task.id, { keywords, locations, sources, autoFetchDetails, autoAnalyze, seniorityLevel, jobType, remote, thorough }).catch((err) => {
       console.error(`[research-task:${task.id}] Unhandled error:`, err)
     })
 

@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server"
 import axios from "axios"
 
+// The subset of OpenRouter's /models response this route reads.
+interface OpenRouterModel {
+  id: string
+  name: string
+  context_length: number
+  expiration_date?: string | null
+  pricing?: { prompt?: string; completion?: string }
+  architecture?: { output_modalities?: string[] }
+}
+
 // OpenRouter's free-model lineup rotates frequently (models get added,
 // retired, or moved to paid tier without notice) — a hardcoded list here
 // is exactly what caused the 404s this route exists to prevent. This
@@ -9,7 +19,7 @@ import axios from "axios"
 export async function GET() {
   try {
     const response = await axios.get("https://openrouter.ai/api/v1/models", { timeout: 15000 })
-    const models: any[] = response.data?.data || []
+    const models: OpenRouterModel[] = response.data?.data || []
 
     const freeModels = models
       .filter((m) => {
@@ -25,9 +35,9 @@ export async function GET() {
         return true
       })
       .map((m) => ({
-        id: m.id as string,
-        name: m.name as string,
-        contextLength: m.context_length as number,
+        id: m.id,
+        name: m.name,
+        contextLength: m.context_length,
       }))
       .sort((a, b) => (b.contextLength || 0) - (a.contextLength || 0))
 

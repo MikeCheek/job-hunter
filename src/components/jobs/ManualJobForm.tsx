@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Plus, Trash2, Loader2, Link2 } from "lucide-react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -24,11 +24,15 @@ export interface ManualJobFormData {
   responsibilities: string[]
   salaryMin: string
   salaryMax: string
+  currency: string
+  salaryPeriod: string
   jobType: string
   remote: boolean
   sourceUrl: string
 }
 
+const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CAD", "AUD"]
+const PERIODS = { year: "per year", month: "per month", day: "per day", hour: "per hour" }
 const JOB_TYPES = ["full-time", "part-time", "contract", "internship"]
 
 export function ManualJobForm({ onSubmit, isLoading }: ManualJobFormProps) {
@@ -43,6 +47,8 @@ export function ManualJobForm({ onSubmit, isLoading }: ManualJobFormProps) {
     responsibilities: [""],
     salaryMin: "",
     salaryMax: "",
+    currency: "EUR",
+    salaryPeriod: "year",
     jobType: "full-time",
     remote: false,
     sourceUrl: "",
@@ -123,6 +129,8 @@ export function ManualJobForm({ onSubmit, isLoading }: ManualJobFormProps) {
         responsibilities: data.responsibilities?.length ? data.responsibilities : prev.responsibilities,
         salaryMin: data.salaryMin != null ? String(data.salaryMin) : prev.salaryMin,
         salaryMax: data.salaryMax != null ? String(data.salaryMax) : prev.salaryMax,
+        currency: data.currency || prev.currency,
+        salaryPeriod: data.salaryPeriod || prev.salaryPeriod,
         jobType: JOB_TYPES.includes(data.jobType) ? data.jobType : prev.jobType,
         remote: typeof data.remote === "boolean" ? data.remote : prev.remote,
         sourceUrl: data.sourceUrl || jobUrl.trim(),
@@ -247,6 +255,39 @@ export function ManualJobForm({ onSubmit, isLoading }: ManualJobFormProps) {
             onChange={(e) => updateField("salaryMax", e.target.value)}
             placeholder="100000"
           />
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <Label>Currency</Label>
+          <Select value={form.currency} onValueChange={(v) => v && updateField("currency", v)}>
+            <SelectTrigger className="w-full" aria-label="Currency">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[...new Set([...CURRENCIES, form.currency])].map((code) => (
+                <SelectItem key={code} value={code}>
+                  {code}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label>Paid</Label>
+          <Select items={PERIODS} value={form.salaryPeriod} onValueChange={(v) => v && updateField("salaryPeriod", v)}>
+            <SelectTrigger className="w-full" aria-label="Paid">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(PERIODS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

@@ -20,8 +20,8 @@ export async function GET(
     }
 
     return NextResponse.json(pipeline)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch pipeline" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch pipeline" }, { status: 500 })
   }
 }
 
@@ -57,8 +57,8 @@ export async function PUT(
     })
 
     return NextResponse.json(pipeline)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update pipeline" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update pipeline" }, { status: 500 })
   }
 }
 
@@ -77,7 +77,7 @@ export async function DELETE(
     await db.recruitmentPipeline.delete({ where: { id } })
 
     return NextResponse.json({ success: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete pipeline" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete pipeline" }, { status: 500 })
   }
 }

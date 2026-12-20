@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
-import { getScoreColor } from "@/lib/utils"
+import { Progress, ProgressLabel } from "@/components/ui/progress"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface JobWithAnalysis {
   id: string
@@ -24,7 +24,7 @@ export function TopJobMatches() {
   useEffect(() => {
     async function fetchJobs() {
       try {
-        const res = await fetch("/api/jobs")
+        const res = await sharedFetch("/api/jobs")
         if (!res.ok) throw new Error("Failed")
         const data: JobWithAnalysis[] = await res.json()
         setJobs(
@@ -48,7 +48,7 @@ export function TopJobMatches() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Top Job Matches</CardTitle>
+        <h2 className="text-lg font-semibold tracking-tight">Top job matches</h2>
       </CardHeader>
       <CardContent>
         {loading ? (
@@ -62,18 +62,18 @@ export function TopJobMatches() {
             No analyzed jobs yet. Analyze some jobs to see your top matches.
           </p>
         ) : (
-          <div className="space-y-4">
+          <div className="divide-y">
             {jobs.map((job) => {
               const score = job.analysis?.matchScore ?? 0
               return (
                 <Link
                   key={job.id}
                   href={`/jobs/${job.id}`}
-                  className="block rounded-lg border p-3 transition-colors hover:bg-muted/50"
+                  className="block px-1 py-3 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">
+                      <p className="wrap-break-word text-sm font-medium">
                         {job.title}
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -81,7 +81,7 @@ export function TopJobMatches() {
                       </p>
                     </div>
                     <span
-                      className={`shrink-0 text-sm font-semibold ${getScoreColor(score)}`}
+                      className="shrink-0 text-sm font-semibold tabular-nums text-primary"
                     >
                       {Math.round(score)}%
                     </span>
@@ -90,7 +90,6 @@ export function TopJobMatches() {
                     <ProgressLabel className="sr-only">
                       Match score
                     </ProgressLabel>
-                    <ProgressValue />
                   </Progress>
                 </Link>
               )

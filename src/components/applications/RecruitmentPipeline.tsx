@@ -7,7 +7,6 @@ import {
   Clock,
   XCircle,
   SkipForward,
-  ChevronDown,
   Calendar,
   User,
   StickyNote,
@@ -57,6 +56,8 @@ interface ApplicationStepData {
 
 interface RecruitmentPipelineProps {
   applicationId: string
+  // Called when a step update also changed the application's overall status.
+  onStatusChange?: (status: string) => void
 }
 
 const STATUS_CONFIG: Record<
@@ -70,7 +71,7 @@ const STATUS_CONFIG: Record<
   FAILED: { icon: XCircle, color: "text-red-500", bg: "bg-red-100", label: "Failed" },
 }
 
-export function RecruitmentPipeline({ applicationId }: RecruitmentPipelineProps) {
+export function RecruitmentPipeline({ applicationId, onStatusChange }: RecruitmentPipelineProps) {
   const [pipeline, setPipeline] = useState<PipelineStep[] | null>(null)
   const [appSteps, setAppSteps] = useState<ApplicationStepData[]>([])
   const [loading, setLoading] = useState(true)
@@ -100,7 +101,11 @@ export function RecruitmentPipeline({ applicationId }: RecruitmentPipelineProps)
   }, [applicationId])
 
   useEffect(() => {
-    fetchData()
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchData()
+    })
   }, [fetchData])
 
   function handleStepClick(appStep: ApplicationStepData) {
@@ -131,7 +136,8 @@ export function RecruitmentPipeline({ applicationId }: RecruitmentPipelineProps)
         }
       )
       if (res.ok) {
-        const updated = await res.json()
+        const { applicationStatus, ...updated } = await res.json()
+        if (applicationStatus) onStatusChange?.(applicationStatus)
         setAppSteps((prev) =>
           prev.map((s) => (s.stepId === selectedStep.stepId ? { ...s, ...updated } : s))
         )

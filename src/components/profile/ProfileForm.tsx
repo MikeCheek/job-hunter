@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { Camera, Loader2 } from "lucide-react"
 import { profileSchema, type ProfileInput } from "@/lib/validators/profile"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -129,6 +129,7 @@ export function ProfileForm() {
               className="relative group size-24 shrink-0 overflow-hidden rounded-full border-2 border-muted-foreground/25 hover:border-primary/50 transition-colors"
             >
               {pictureUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- arbitrary external logo / uploaded avatar URLs; next/image would need every domain whitelisted
                 <img
                   src={pictureUrl}
                   alt="Profile"

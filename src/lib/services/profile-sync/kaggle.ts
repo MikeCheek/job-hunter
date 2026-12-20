@@ -82,7 +82,7 @@ export class KaggleSync {
         datasets.push({
           name: item.ref || item.id || "",
           description: item.description || "",
-          url: `https://www.kaggle.com/${username}/${item.slug || ""}`,
+          url: `https://www.kaggle.com/datasets/${username}/${item.slug || ""}`,
           type: "dataset",
           language: item.language || undefined,
         });

@@ -12,6 +12,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface Job {
   analysis?: {
@@ -49,7 +50,7 @@ export function JobMatchChart() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch("/api/jobs")
+        const res = await sharedFetch("/api/jobs")
         if (!res.ok) throw new Error("Failed")
         const jobs: Job[] = await res.json()
         setData(groupByScore(jobs))
@@ -73,25 +74,25 @@ export function JobMatchChart() {
         ) : (
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 dataKey="range"
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={12}
                 tickLine={false}
               />
               <YAxis
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={12}
                 tickLine={false}
                 allowDecimals={false}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
-                  color: "hsl(var(--card-foreground))",
+                  color: "var(--card-foreground)",
                 }}
               />
               <Bar dataKey="count" radius={[4, 4, 0, 0]} name="Jobs">

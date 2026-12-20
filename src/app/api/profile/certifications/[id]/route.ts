@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Certification, Prisma } from "@prisma/client"
 
-function serializeCertification(cert: any) {
+function serializeCertification(cert: Certification) {
   return {
     ...cert,
     date: cert.date ? new Date(cert.date).toISOString() : null,
@@ -17,7 +18,7 @@ export async function PUT(
     const { id } = await params
     const body = await req.json()
 
-    const data: Record<string, any> = {}
+    const data: Prisma.CertificationUpdateInput = {}
     if (body.name !== undefined) data.name = body.name
     if (body.issuer !== undefined) data.issuer = body.issuer || null
     if (body.date !== undefined) data.date = body.date ? new Date(body.date) : null
@@ -30,8 +31,8 @@ export async function PUT(
     })
 
     return NextResponse.json(serializeCertification(certification))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to update certification" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to update certification" }, { status: 500 })
   }
 }
 
@@ -43,7 +44,7 @@ export async function DELETE(
     const { id } = await params
     await db.certification.delete({ where: { id } })
     return NextResponse.json({ ok: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete certification" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete certification" }, { status: 500 })
   }
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { readFile } from "fs/promises"
 import { db } from "@/lib/db"
-import * as fs from "fs"
-import * as path from "path"
+import { resolvePdfFile, contentDisposition } from "@/lib/services/pdf-storage"
 
 export async function GET(
   req: NextRequest,
@@ -16,25 +16,23 @@ export async function GET(
     }
 
     if (!cvVersion.pdfPath) {
-      return NextResponse.json({ error: "PDF not available for this CV" }, { status: 404 })
+      return NextResponse.json({ error: "PDF not available for this CV — save it first to compile" }, { status: 404 })
     }
 
-    const filePath = path.join(process.cwd(), "public", cvVersion.pdfPath)
-
-    if (!fs.existsSync(filePath)) {
+    const filePath = resolvePdfFile(cvVersion.pdfPath)
+    if (!filePath) {
       return NextResponse.json({ error: "PDF file not found on disk" }, { status: 404 })
     }
 
-    const buffer = fs.readFileSync(filePath)
-    const uint8Array = new Uint8Array(buffer)
-
-    return new NextResponse(uint8Array, {
+    const buffer = await readFile(filePath)
+    return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="cv-${cvVersion.jobTitle || "document"}.pdf"`,
+        "Content-Disposition": contentDisposition("attachment", `CV - ${cvVersion.jobTitle || "document"}.pdf`),
       },
     })
   } catch (error) {
-    return NextResponse.json({ error: "Failed to download CV" }, { status: 400 })
+    console.error("CV download failed:", error)
+    return NextResponse.json({ error: "Failed to download CV" }, { status: 500 })
   }
 }

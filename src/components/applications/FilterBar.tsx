@@ -1,16 +1,11 @@
 "use client"
 
-import { Search, X } from "lucide-react"
+import { useId, useState } from "react"
+import { Search, SlidersHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+
 
 interface FilterBarProps {
   filters: ApplicationFilterState
@@ -41,6 +36,9 @@ const STATUS_OPTIONS = [
 ]
 
 export function FilterBar({ filters, onChange }: FilterBarProps) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+
   function update<K extends keyof ApplicationFilterState>(
     key: K,
     value: ApplicationFilterState[K]
@@ -65,23 +63,22 @@ export function FilterBar({ filters, onChange }: FilterBarProps) {
     })
   }
 
-  const hasActive =
-    filters.statuses.length > 0 ||
-    filters.search !== "" ||
-    filters.dateFrom !== "" ||
-    filters.dateTo !== "" ||
-    filters.minMatchScore !== ""
+  const filterCount = [
+    filters.statuses.length > 0, Boolean(filters.dateFrom), Boolean(filters.dateTo), Boolean(filters.minMatchScore),
+  ].filter(Boolean).length
+  const hasActive = filterCount > 0 || filters.search !== ""
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+    <div className="flex flex-col gap-3 rounded-xl border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-36 flex-1">
           <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            aria-label="Search applications"
             placeholder="Search applications..."
             value={filters.search}
             onChange={(e) => update("search", e.target.value)}
-            className="pl-8"
+            className="h-10 pl-8"
           />
         </div>
         {hasActive && (
@@ -90,60 +87,47 @@ export function FilterBar({ filters, onChange }: FilterBarProps) {
             Clear
           </Button>
         )}
+        <Button variant="outline" size="sm" className="h-10" aria-expanded={open} aria-controls={`${id}-filters`} onClick={() => setOpen(!open)}>
+          <SlidersHorizontal className="size-3" />
+          Filters{filterCount > 0 && ` (${filterCount})`}
+        </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-col gap-1">
-          <Label className="text-xs">Status</Label>
+      <div id={`${id}-filters`} hidden={!open} className="space-y-4 border-t pt-3">
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Status</legend>
           <div className="flex flex-wrap gap-1">
             {STATUS_OPTIONS.map((status) => (
               <button
                 key={status}
                 type="button"
+                aria-pressed={filters.statuses.includes(status)}
                 onClick={() => toggleStatus(status)}
-                className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                className={`rounded-md border px-2.5 py-1.5 text-xs transition-colors pointer-coarse:min-h-9 pointer-coarse:px-3 ${
                   filters.statuses.includes(status)
                     ? "bg-primary text-primary-foreground"
                     : "bg-transparent text-muted-foreground hover:bg-muted"
                 }`}
               >
-                {status.replace(/_/g, " ")}
+                {status.toLowerCase().replace(/_/g, " ").replace(/^./, (letter) => letter.toUpperCase())}
               </button>
             ))}
           </div>
-        </div>
+        </fieldset>
 
-        <div className="flex flex-col gap-1">
-          <Label className="text-xs">From</Label>
-          <Input
-            type="date"
-            value={filters.dateFrom}
-            onChange={(e) => update("dateFrom", e.target.value)}
-            className="w-36"
-          />
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <Label className="text-xs">To</Label>
-          <Input
-            type="date"
-            value={filters.dateTo}
-            onChange={(e) => update("dateTo", e.target.value)}
-            className="w-36"
-          />
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <Label className="text-xs">Min Score</Label>
-          <Input
-            type="number"
-            min={0}
-            max={100}
-            value={filters.minMatchScore}
-            onChange={(e) => update("minMatchScore", e.target.value)}
-            placeholder="0"
-            className="w-20"
-          />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={`${id}-from`}>From</Label>
+            <Input id={`${id}-from`} type="date" value={filters.dateFrom} onChange={(e) => update("dateFrom", e.target.value)} />
+          </div>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={`${id}-to`}>To</Label>
+            <Input id={`${id}-to`} type="date" value={filters.dateTo} onChange={(e) => update("dateTo", e.target.value)} />
+          </div>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={`${id}-score`}>Minimum match score (%)</Label>
+            <Input id={`${id}-score`} type="number" min={0} max={100} value={filters.minMatchScore} onChange={(e) => update("minMatchScore", e.target.value)} placeholder="Any score" />
+          </div>
         </div>
       </div>
     </div>

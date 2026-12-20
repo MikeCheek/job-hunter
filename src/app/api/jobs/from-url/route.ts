@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
-import { db } from "@/lib/db"
-import { AiService } from "@/lib/ai"
+import { getAiService } from "@/lib/ai"
 import { extractedJobSchema } from "@/lib/ai/schemas/extracted-job"
 import { buildJobExtractionPrompt } from "@/lib/ai/prompts/job-extraction"
+import { extractJsonFromAiResponse } from "@/lib/ai/json-extraction"
 import { ManualJobService } from "@/lib/services/job-search/manual"
-import axios from "axios"
-import * as cheerio from "cheerio"
+import { checkedSalary } from "@/lib/ai/schemas/salary-fields"
+import { parseSalary } from "@/lib/salary"
+import { detectJobType, detectRemote } from "@/lib/services/job-local-extraction"
+import { fetchJobPage, readJobPage } from "@/lib/services/job-page"
+import { seniorityLabel } from "@/lib/services/job-search/normalize"
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,27 +19,16 @@ export async function POST(req: NextRequest) {
 
     let html: string
     try {
-      const response = await axios.get(url, {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9",
-        },
-        timeout: 15000,
-      })
-      html = response.data
+      html = await fetchJobPage(url)
     } catch (fetchError) {
       const message = fetchError instanceof Error ? fetchError.message : "Unknown error"
       return NextResponse.json(
-        { error: `Could not fetch that URL: ${message}. Some sites block automated requests.` },
+        { error: `Could not fetch that URL: ${message}. Some sites, Indeed among them, block apps: open it in your browser and press the Save button there, or paste its text into the fields below.` },
         { status: 400 }
       )
     }
 
-    const $ = cheerio.load(html)
-    $("script, style, nav, header, footer, noscript, svg, iframe").remove()
-    const pageText = $("body").text().replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 15000)
+    const { text: pageText, description: ownText } = readJobPage(html, url)
 
     if (!pageText || pageText.length < 50) {
       return NextResponse.json(
@@ -45,41 +37,38 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const profile = await db.profile.findFirst()
-    const settings = profile
-      ? await db.userSettings.findUnique({ where: { profileId: profile.id } })
-      : null
-
     try {
-      const aiService = new AiService({
-        defaultAiProvider: settings?.defaultAiProvider ?? "openrouter",
-        openrouterApiKey: settings?.openrouterApiKey ?? null,
-        openrouterModel: settings?.openrouterModel ?? null,
-        ollamaBaseUrl: settings?.ollamaBaseUrl ?? null,
-        ollamaModel: settings?.ollamaModel ?? null,
-        temperature: settings?.temperature ?? 0.7,
-      } as any)
+      const { ai: aiService, reason } = await getAiService()
+      if (!aiService) throw new Error(reason)
 
-      const prompt = buildJobExtractionPrompt(pageText)
-      const response = await (aiService as any).callProvider(
+      const prompt = buildJobExtractionPrompt(pageText, Boolean(ownText))
+      const response = await aiService.generateRaw(
         prompt,
-        "You are an expert at parsing job postings. Always respond with valid JSON only. Never add commentary.",
-        0.2,
-        4096
+        "You are an expert at parsing job postings. Respond directly with the JSON object only — no chain-of-thought, no extended reasoning."
       )
 
-      const jsonMatch = response.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/)
-      const jsonStr = jsonMatch ? jsonMatch[1].trim() : (response.match(/\{[\s\S]*\}/)?.[0] ?? response.trim())
+      const jsonStr = extractJsonFromAiResponse(response)
       const raw = JSON.parse(jsonStr)
       const extracted = extractedJobSchema.parse(raw)
 
-      return NextResponse.json({ ...extracted, sourceUrl: url, usedAi: true })
+      return NextResponse.json({
+        ...extracted,
+        seniorityLevel: seniorityLabel(extracted.seniorityLevel) ?? "",
+        salaryMin: null,
+        salaryMax: null,
+        currency: "",
+        salaryPeriod: "",
+        ...checkedSalary(extracted, pageText),
+        sourceUrl: url,
+        usedAi: true,
+      })
     } catch (aiError) {
       // No AI configured, or the AI call/parse failed — fall back to
       // heuristic regex-based extraction so the feature still works.
       console.warn("AI job extraction failed, falling back to heuristic parsing:", aiError)
       const manualService = new ManualJobService()
       const parsed = await manualService.parseJobDescription(pageText)
+      const salary = parseSalary(pageText)
       return NextResponse.json({
         title: parsed.title,
         company: parsed.company,
@@ -87,11 +76,12 @@ export async function POST(req: NextRequest) {
         description: parsed.description,
         requirements: [],
         responsibilities: [],
-        salaryMin: null,
-        salaryMax: null,
-        currency: "",
-        jobType: "",
-        remote: false,
+        salaryMin: salary?.min ?? null,
+        salaryMax: salary?.max ?? null,
+        currency: salary?.currency ?? "",
+        salaryPeriod: salary?.period ?? "",
+        jobType: detectJobType(pageText, parsed.title) ?? "",
+        remote: detectRemote(pageText, parsed.title, parsed.location),
         sourceUrl: url,
         usedAi: false,
         aiError: aiError instanceof Error ? aiError.message : "AI extraction failed",

@@ -1,5 +1,9 @@
-import axios from "axios";
 import * as cheerio from "cheerio";
+import { safeGet } from "@/lib/net/safe-fetch"
+
+// Shape of the Node/browser request objects axios exposes, enough to read
+// the final URL after redirects.
+type RedirectedRequest = { res?: { responseUrl?: string }; responseURL?: string }
 
 export interface LinkedInCompanyData {
   name: string;
@@ -20,7 +24,7 @@ export class LinkedInCompanyAuthwallError extends Error {
 
 export class LinkedInCompanySync {
   async fetchCompany(url: string): Promise<LinkedInCompanyData> {
-    const response = await axios.get(url, {
+    const response = await safeGet(url, {
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -32,7 +36,7 @@ export class LinkedInCompanySync {
     });
 
     const finalUrl: string =
-      (response.request as any)?.res?.responseUrl || (response.request as any)?.responseURL || "";
+      (response.request as RedirectedRequest | undefined)?.res?.responseUrl || (response.request as RedirectedRequest | undefined)?.responseURL || "";
 
     const $ = cheerio.load(response.data);
     const pageTitle = $("title").text();

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { GitBranch, Globe, Database, Loader2, CheckCircle, Link2, AlertTriangle } from "lucide-react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -220,7 +220,7 @@ export function ExternalSyncPanel() {
     skills: string[]
     experiences: SyncExperienceItem[]
     education: SyncEducationItem[]
-    merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: any }>
+    merges: Array<{ type: "project" | "experience" | "education"; existingId: string; data: unknown }>
   }) {
     setImporting(true)
     try {

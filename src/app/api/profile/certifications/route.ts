@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import type { Certification } from "@prisma/client"
 
-function serializeCertification(cert: any) {
+function serializeCertification(cert: Certification) {
   return {
     ...cert,
     date: cert.date ? new Date(cert.date).toISOString() : null,
@@ -21,8 +22,8 @@ export async function GET() {
     })
 
     return NextResponse.json(certifications.map(serializeCertification))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch certifications" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch certifications" }, { status: 500 })
   }
 }
 
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json(serializeCertification(certification))
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to create certification" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to create certification" }, { status: 500 })
   }
 }

@@ -10,6 +10,7 @@ import {
   XCircle,
   Bookmark,
 } from "lucide-react"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface TimelineEntry {
   id: string
@@ -67,7 +68,7 @@ export function ActivityTimeline() {
   useEffect(() => {
     async function fetchTimeline() {
       try {
-        const res = await fetch("/api/applications")
+        const res = await sharedFetch("/api/applications")
         if (!res.ok) throw new Error("Failed")
         const data: TimelineEntry[] = await res.json()
         setEntries(

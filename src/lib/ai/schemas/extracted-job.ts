@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { coercedAmount } from "./salary-fields"
 
 const nullableString = z.string().nullable().optional().transform((v) => v ?? "")
 
@@ -7,16 +8,6 @@ const nullableString = z.string().nullable().optional().transform((v) => v ?? ""
 // reject the whole response over one stray "50000" or "true" string,
 // silently discarding an otherwise-good extraction. Coerce leniently
 // instead of failing the entire parse over minor type mismatches.
-const coercedNumber = z.preprocess((v) => {
-  if (v === null || v === undefined || v === "") return null
-  if (typeof v === "number") return Number.isFinite(v) ? v : null
-  if (typeof v === "string") {
-    const n = parseFloat(v.replace(/[^0-9.]/g, ""))
-    return Number.isFinite(n) ? n : null
-  }
-  return null
-}, z.number().nullable())
-
 const coercedBoolean = z.preprocess((v) => {
   if (typeof v === "boolean") return v
   if (typeof v === "string") return /^(true|yes|1)$/i.test(v.trim())
@@ -37,8 +28,9 @@ export const extractedJobSchema = z.object({
   description: nullableString,
   requirements: coercedStringArray,
   responsibilities: coercedStringArray,
-  salaryMin: coercedNumber,
-  salaryMax: coercedNumber,
+  salaryMin: coercedAmount,
+  salaryMax: coercedAmount,
+  salaryPeriod: nullableString,
   currency: nullableString,
   jobType: nullableString,
   seniorityLevel: nullableString,

@@ -9,7 +9,7 @@ export async function DELETE(
     const { id } = await params
     await db.skill.delete({ where: { id } })
     return NextResponse.json({ ok: true })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to delete skill" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to delete skill" }, { status: 500 })
   }
 }

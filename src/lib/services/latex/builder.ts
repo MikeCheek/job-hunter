@@ -1,325 +1,441 @@
-import { LatexCompiler } from "./compiler";
-import { TemplateService, type CvTemplateData, type CoverLetterTemplateData } from "./templates";
-import * as fs from "fs";
-import * as path from "path";
+import * as fs from "fs"
+import * as path from "path"
+import { extractJsonFromAiResponse } from "@/lib/ai/json-extraction"
+import { DEFAULT_COVER_LETTER_RULES, DEFAULT_CV_RULES } from "@/lib/services/latex/rules"
+import type { FullProfile, JobForPrompt } from "@/types"
+import { escapeLatex } from "./ai-content"
+import { checkCoverLetter, checkCv, LETTER_KEYS, type Checked, type CvProse, type LetterKey } from "./check-prose"
+import { LatexCompiler } from "./compiler"
+import { fitOnePage, TIGHTEST, tighten, wantsOnePage } from "./page-fit"
+import { byNewest, dateRange, formatYear, normalizeSkill, profileSections, shorten } from "./profile-text"
 
-const DEFAULT_CV_RULES = [
-  "Maximum 1 page",
-  "No text overflow — content must fit cleanly within the page",
-  "Include at most 3 of the most relevant projects",
-  "Always include education and work experience sections",
-  "Highlight experience and skills tailored to the specific position being applied for",
-  "List skills most relevant to the position first, then other skills",
-  "Include a brief mention of soft skills and personal interests",
-];
+// How a document is written: the model only supplies prose (a summary, bullet
+// points, a sentence per project, letter paragraphs). Everything that is plain
+// fact — names, contacts, employers, dates, degrees, certifications, the list
+// of skills — is filled in from the profile by code, and the prose is checked
+// against the profile before it's used.
 
-const DEFAULT_COVER_LETTER_RULES = [
-  "Maximum 1 page",
-  "No text overflow — content must fit cleanly within the page",
-  "Tailor the tone and content to the specific position and company",
-  "Reference specific, genuine connections between the candidate's background and the role — avoid generic phrasing",
-];
-
-function formatYear(date: any): string {
-  if (!date) return "";
-  const d = new Date(date);
-  return Number.isNaN(d.getTime()) ? "" : String(d.getFullYear());
+// Anything that can turn a prompt into text — AiService satisfies it; a
+// stub that throws makes the builder use its non-AI fallback content.
+export interface AiAdapter {
+  generate(prompt: string): Promise<string>
 }
 
-// Any raw text interpolated directly into LaTeX (names, bios, project
-// descriptions, etc. straight from the database) has to be escaped —
-// otherwise characters like _, &, %, #, ~, ^ are interpreted as LaTeX
-// syntax and break compilation. This is NOT applied to AI-generated
-// content, since the AI is asked to return complete LaTeX strings that
-// legitimately contain real commands (\textbf{}, \begin{itemize}, etc.) —
-// blanket-escaping those would corrupt intentional markup. It IS safe to
-// always strip emoji/symbol unicode though, since pdfLaTeX's base fonts
-// can't render those in either case.
-function escapeLatex(input: any): string {
-  const str = String(input ?? "");
-  return str
-    .replace(/\\/g, "\\textbackslash{}")
-    .replace(/([&%$#_{}])/g, "\\$1")
-    .replace(/~/g, "\\textasciitilde{}")
-    .replace(/\^/g, "\\textasciicircum{}")
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, "");
+export interface BuildResult {
+  latex: string
+  usedAi: boolean
+  // Why the AI wasn't used. Set whenever usedAi is false.
+  aiError?: string
+  // Things the user should know before sending the document.
+  warnings: string[]
+  pages: number | null
 }
 
-function stripUnrenderableUnicode(input: any): string {
-  return String(input ?? "").replace(
-    /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu,
-    ""
-  );
+type Experience = FullProfile["experiences"][number]
+
+const DEFAULT_MAX_PROJECTS = 3
+const MAX_SKILLS = 24
+const MAX_BULLETS = 4
+const MAX_JOB_TEXT = 6000
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
+function jobSection(job: JobForPrompt): string {
+  const requirements = job.requirements ?? []
+  return `Title: ${job.title}
+Company: ${job.company}
+${job.location ? `Location: ${job.location}\n` : ""}Description: ${(job.description || "(none)").slice(0, MAX_JOB_TEXT)}
+${requirements.length > 0 ? `Requirements: ${requirements.join("; ")}` : ""}`.trim()
+}
+
+const HONESTY = `Never invent anything. The text goes out under the candidate's name and gets checked in interviews:
+- Use a number only if it is written in that same part of the profile, with the same meaning. If the profile says 40%, write 40%. If it gives no number, write none.
+- Mention a tool, language or method only if it's in the candidate's profile. If the job asks for something the candidate doesn't have, leave it out; don't hint at it.
+- Don't add results, responsibilities, team sizes or clients that the profile doesn't state. You may shorten, choose and reorder, and rephrase lightly: stay close to the profile's own words.
+- Don't pad a short entry with qualities it doesn't mention ("ensuring scalability", "high availability", "collaborated with teams"). One plain, true bullet is better than three vague ones.`
+
+const PLAIN = `Write plain text: no LaTeX, no Markdown, no emoji. Never write "N/A" or "None": use an empty string or an empty list instead.`
+
+function rulesSection(rules: string[]): string {
+  return `## Rules set by the candidate
+Follow these too, unless one would need invented facts:
+${rules.map((r) => `- ${r}`).join("\n")}`
+}
+
+// "Include at most 3 of the most relevant projects" → 3
+export function maxProjects(rules: string[]): number {
+  for (const rule of rules) {
+    const match = rule.match(/\b(\d+)\b[^.;]{0,40}\bproject|\bproject\w*\b[^.;\d]{0,25}\b(\d+)\b/i)
+    if (match) return parseInt(match[1] ?? match[2], 10)
+  }
+  return DEFAULT_MAX_PROJECTS
+}
+
+function externalLink(url: string | null | undefined): string {
+  const value = (url || "").trim().replace(/[\\{}\s]/g, "")
+  if (!value) return ""
+  const href = /^https?:\/\//i.test(value) ? value : `https://${value}`
+  const label = href.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "")
+  return `\\href{${href.replace(/[%#&]/g, (ch) => `\\${ch}`)}}{${escapeLatex(label)}}`
+}
+
+function contactFields(profile: FullProfile): Record<string, string> {
+  const github = (profile.githubUsername || "").trim().replace(/^@/, "")
+  const links = [
+    externalLink(profile.linkedInUrl),
+    externalLink(github && !github.includes("/") ? `github.com/${github}` : github),
+    externalLink(profile.portfolioUrl),
+  ].filter(Boolean)
+  const contacts = [profile.email, profile.phone, profile.location].map(escapeLatex).filter(Boolean)
+  const line = (parts: string[]) => parts.join(" $\\cdot$ ")
+  return {
+    CANDIDATE_NAME: escapeLatex(profile.name) || "Candidate",
+    CANDIDATE_EMAIL: escapeLatex(profile.email),
+    CANDIDATE_PHONE: escapeLatex(profile.phone),
+    CANDIDATE_LOCATION: escapeLatex(profile.location),
+    CANDIDATE_LINKS_LINE: line(links),
+    CANDIDATE_CONTACT_LINE: [line(contacts), line(links)].filter(Boolean).join("\\\\\n  "),
+    CANDIDATE_CONTACT_STACK: [...contacts, ...links].join("\\\\\n  ") || "~",
+  }
+}
+
+// "Example S.p.A." already ends with one.
+const sentenceEnd = (text: string) => (text.endsWith(".") ? text : `${text}.`)
+
+const itemize = (items: string[]) =>
+  items.length > 0
+    ? `\\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=2pt]\n${items.map((i) => `\\item ${i}`).join("\n")}\n\\end{itemize}`
+    : ""
+
+function renderExperience(e: Experience, bullets: string[]): string {
+  const details = [dateRange(e.startDate, e.endDate, e.current), e.location].filter(Boolean).map(escapeLatex).join(", ")
+  const head = `\\textbf{${escapeLatex(e.position)}} -- ${escapeLatex(e.company)}${details ? ` \\hfill {\\small ${details}}` : ""}`
+  return `${head}\\par\n${itemize(bullets.map(escapeLatex))}`
+}
+
+function ownBullets(e: Experience): string[] {
+  const description = e.description?.trim()
+  return [...(description ? [shorten(description, 300)] : []), ...e.achievements].slice(0, MAX_BULLETS)
+}
+
+// Less text at each step, for a CV that is too long at any readable size.
+interface Trim {
+  bullets: number
+  projects: number
+  summarySentences: number
+}
+const TRIMS: Trim[] = [
+  { bullets: 3, projects: 3, summarySentences: 3 },
+  { bullets: 2, projects: 2, summarySentences: 2 },
+  { bullets: 1, projects: 1, summarySentences: 2 },
+]
+
+function renderCv(
+  profile: FullProfile,
+  prose: CvProse | null,
+  projectLimit: number,
+  trim?: Trim
+): Record<string, string> {
+  const projects = prose
+    ? prose.projects.map(({ index, description }) => ({ project: profile.projects[index], description }))
+    : profile.projects.map((project) => ({ project, description: shorten(project.description || "", 250) }))
+
+  const ordered = [...(prose?.skills ?? []), ...profile.skills.map((s) => s.name)]
+  const skills = [...new Map(ordered.map((name) => [normalizeSkill(name) || name, name])).values()]
+
+  const summary = prose?.summary || profile.summary || ""
+  return {
+    CANDIDATE_SUMMARY: escapeLatex(trim ? shorten(summary, trim.summarySentences * 140) : summary),
+    CANDIDATE_SKILLS: skills.slice(0, MAX_SKILLS).map(escapeLatex).join(", "),
+    CANDIDATE_EXPERIENCE: byNewest(profile.experiences)
+      .map((e, i) => renderExperience(e, (prose?.bullets.get(i) ?? ownBullets(e)).slice(0, trim?.bullets ?? MAX_BULLETS)))
+      .join("\n"),
+    CANDIDATE_EDUCATION: itemize(
+      byNewest(profile.education).map((e) => {
+        const years = dateRange(e.startDate, e.endDate, false, formatYear)
+        const field = e.field ? ` in ${escapeLatex(e.field)}` : ""
+        return `\\textbf{${escapeLatex(e.degree)}${field}} -- ${escapeLatex(e.institution)}${years ? ` (${years})` : ""}`
+      })
+    ),
+    CANDIDATE_PROJECTS: itemize(
+      projects.slice(0, Math.min(projectLimit, trim?.projects ?? projectLimit)).map(({ project, description }) => {
+        const text = description || project.technologies.join(", ")
+        return `\\textbf{${escapeLatex(project.name)}}${text ? ` -- ${escapeLatex(text)}` : ""}`
+      })
+    ),
+    CANDIDATE_CERTIFICATIONS: itemize(
+      profile.certifications.map((c) => [c.name, c.issuer, formatYear(c.date)].filter(Boolean).map(escapeLatex).join(" -- "))
+    ),
+  }
+}
+
+// Removes a %%SECTION:X_START%%...%%SECTION:X_END%% block entirely when it
+// would be a heading with nothing under it.
+function stripEmptySections(latex: string, content: Record<string, string>): string {
+  return latex.replace(
+    /[ \t]*%%SECTION:(\w+)_START%%\n?([\s\S]*?)[ \t]*%%SECTION:\1_END%%\n?/g,
+    (_, name: string, body: string) => (content[`CANDIDATE_${name}`] ? body : "")
+  )
+}
+
+function parseObject(response: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(extractJsonFromAiResponse(response))
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it isn't a JSON object")
+  return parsed as Record<string, unknown>
 }
 
 export class CvBuilder {
-  private compiler: LatexCompiler;
-  private templateService: TemplateService;
+  constructor(private compiler: Pick<LatexCompiler, "compile"> = new LatexCompiler()) {}
 
-  constructor() {
-    this.compiler = new LatexCompiler();
-    this.templateService = new TemplateService();
+  private buildPhotoInclude(profilePictureUrl: string | null): string {
+    // The stored URL has had several forms over time; the file itself is
+    // always public/uploads/<filename>.
+    const filename = (profilePictureUrl || "").split("/").pop() || ""
+    if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/i.test(filename)) return ""
+    if (!fs.existsSync(path.join(process.cwd(), "public", "uploads", filename))) return ""
+    // Referenced relatively: the compiler copies the file next to the .tex
+    // (absolute paths are blocked by its paranoid kpathsea settings).
+    return `\\raisebox{-0.5\\height}{\\includegraphics[width=1.8cm,height=1.8cm,keepaspectratio]{uploads/${filename}}}`
   }
 
-  private buildPhotoInclude(profilePictureUrl: string): string {
-    if (!profilePictureUrl) return "";
-    // The physical file always lives at public/uploads/<filename> — only
-    // the URL used to serve it over HTTP has changed over time (from a
-    // raw /uploads/ path Next's static handler can't serve for
-    // runtime-written files, to /api/uploads/<filename>). Extract just the
-    // filename so this resolves correctly regardless of which format is
-    // stored in the database.
-    const filename = profilePictureUrl.split("/").pop() || "";
-    if (!filename) return "";
-    const absPath = path.join(process.cwd(), "public", "uploads", filename);
-    if (!fs.existsSync(absPath)) return "";
-    const escapedPath = absPath.replace(/\\/g, "/");
-    return `\\raisebox{-0.5\\height}{\\includegraphics[width=1.8cm,height=1.8cm,keepaspectratio]{${escapedPath}}}`;
-  }
-
-  private getTemplate(templateId: string, type: "cv" | "cover"): CvTemplateData | CoverLetterTemplateData {
-    if (type === "cv") {
-      const templates = this.templateService.getDefaultCvTemplates();
-      const template = templates.find((t) => t.id === templateId);
-      if (!template) throw new Error(`CV template not found: ${templateId}`);
-      return template;
-    }
-    const templates = this.templateService.getDefaultCoverLetterTemplates();
-    const template = templates.find((t) => t.id === templateId);
-    if (!template) throw new Error(`Cover letter template not found: ${templateId}`);
-    return template;
-  }
-
-  private async generateCvContent(job: any, profile: any, aiService: any, rules?: string[]): Promise<Record<string, string>> {
-    const effectiveRules = rules && rules.length > 0 ? rules : DEFAULT_CV_RULES;
-    const prompt = `Generate LaTeX content for a CV tailored to this specific job.
-
-Job Title: ${job.title || "N/A"}
-Company: ${job.company || "N/A"}
-Job Description: ${job.description || "N/A"}
-${Array.isArray(job.requirements) && job.requirements.length > 0 ? `Job Requirements: ${job.requirements.join("; ")}` : ""}
-
-Candidate Profile:
-Name: ${profile.name || ""}
-Email: ${profile.email || ""}
-Phone: ${profile.phone || ""}
-Location: ${profile.location || ""}
-Existing Summary: ${profile.summary || "(none written yet)"}
-Skills: ${Array.isArray(profile.skills) ? profile.skills.map((s: any) => s.name || s).join(", ") : ""}
-Experience: ${Array.isArray(profile.experiences) ? profile.experiences.map((e: any) => `${e.position || ""} at ${e.company || ""} (${e.startDate || ""} - ${e.current ? "Present" : e.endDate || ""}): ${e.description || "no description given"}`).join("\n") : ""}
-Education: ${Array.isArray(profile.education) ? profile.education.map((e: any) => `${e.degree || ""} from ${e.institution || ""} (${formatYear(e.endDate)})`).join("; ") : ""}
-Projects: ${Array.isArray(profile.projects) ? profile.projects.map((p: any) => `${p.name || ""}: ${p.description || "no description given"}`).join("\n") : ""}
-Certifications: ${Array.isArray(profile.certifications) ? profile.certifications.map((c: any) => c.name || "").join(", ") : ""}
-
-## Rules you MUST follow
-These are non-negotiable constraints on the CV's content and structure, configured by the candidate:
-${effectiveRules.map((r) => `- ${r}`).join("\n")}
-
-## Your task
-This is not a mail-merge exercise — do not just reformat the profile data as-is. Actually read the job
-description and connect it to this specific candidate's specific background:
-- CANDIDATE_SUMMARY: write 2-4 sentences that name concrete overlaps between what THIS job needs and
-  what THIS candidate has actually done (specific technologies, domains, or achievements from their
-  experience/projects above that matter for this role) — not generic phrases like "results-driven
-  professional" or "passionate about technology" that could apply to any candidate for any job.
-- CANDIDATE_EXPERIENCE: for each role, prioritize and phrase the achievements that are most relevant
-  to what this job is asking for, using the candidate's own description as ground truth (don't invent
-  facts not present in it). Lead with strong action verbs and be specific rather than generic.
-- CANDIDATE_PROJECTS: briefly explain why each included project is relevant to this job, not just what
-  the project does in isolation — connect its technologies or problem domain to the job's requirements
-  where a real connection exists. Don't force a connection that isn't there.
-- Only include projects/experience that are genuinely relevant to this job if the candidate has more
-  than fits well on a CV — prioritize relevance over completeness.
-- Follow the rules listed above strictly — they take precedence over any of the guidance in this section
-  if the two ever conflict (e.g. if a rule caps the number of projects, that cap wins).
-
-Return a JSON object with these keys: CANDIDATE_NAME, CANDIDATE_EMAIL, CANDIDATE_PHONE, CANDIDATE_LOCATION, CANDIDATE_SKILLS, CANDIDATE_SUMMARY, CANDIDATE_EXPERIENCE, CANDIDATE_EDUCATION, CANDIDATE_PROJECTS, CANDIDATE_CERTIFICATIONS, CANDIDATE_LINKEDIN, CANDIDATE_GITHUB.
-Each value should be a complete LaTeX string. You MUST escape every LaTeX special character in any raw text you include: & as \\&, % as \\%, # as \\#, _ as \\_, $ as \\$, { as \\{, } as \\}. This is critical — unescaped special characters (e.g. a project named "my_project" or a bio containing "AI & ML") will break compilation. Do not include emoji or other non-Latin symbol characters.
-For skills, experience, education, and projects use itemize environments.
-For certifications use an itemize environment or "N/A" if none.
-
-Return ONLY valid JSON, no markdown fences.`;
-
-    let result: string
-    try {
-      result = await aiService.generate(prompt);
-    } catch {
-      return this.buildFallbackContent(profile);
-    }
-    try {
-      const cleaned = result.replace(/```json\n?|\n?```/g, "").trim();
-      const parsed = JSON.parse(cleaned);
-      // The AI is instructed to escape LaTeX special characters itself
-      // (since its output legitimately contains real LaTeX commands that
-      // must NOT be escaped), but smaller/free-tier models don't always
-      // comply. Emoji/symbol unicode is unambiguously never valid LaTeX
-      // syntax though, so stripping it is always safe as a backstop.
-      for (const key of Object.keys(parsed)) {
-        if (typeof parsed[key] === "string") {
-          parsed[key] = stripUnrenderableUnicode(parsed[key]);
-        }
+  // Asks, checks the answer, and asks once more if it was unusable or claimed
+  // things the profile doesn't support. Whatever still fails is left out.
+  private async write<T>(
+    prompt: string,
+    ai: AiAdapter,
+    check: (answer: Record<string, unknown>) => Checked<T>
+  ): Promise<{ result: Checked<T> | null; error?: string }> {
+    let best: Checked<T> | null = null
+    let error: string | undefined
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const feedback = best
+        ? `\n\n## Corrections\nYour previous answer contained claims the profile doesn't support:\n${best.problems.map((p) => `- ${p}`).join("\n")}\nWrite the whole JSON object again without them. Use only what the profile says.`
+        : ""
+      let response: string
+      try {
+        response = await ai.generate(prompt + feedback)
+      } catch (err) {
+        // Not asked again: the AI service has already done its own retries.
+        error = errorText(err)
+        break
       }
-      return parsed;
-    } catch {
-      return this.buildFallbackContent(profile);
-    }
-  }
-
-  private async generateCoverContent(job: any, profile: any, aiService: any, rules?: string[]): Promise<Record<string, string>> {
-    const effectiveRules = rules && rules.length > 0 ? rules : DEFAULT_COVER_LETTER_RULES;
-    const prompt = `Generate LaTeX content for a cover letter tailored to this specific job.
-
-Job Title: ${job.title || "N/A"}
-Company: ${job.company || "N/A"}
-Job Description: ${job.description || "N/A"}
-${Array.isArray(job.requirements) && job.requirements.length > 0 ? `Job Requirements: ${job.requirements.join("; ")}` : ""}
-
-Candidate Name: ${profile.name || ""}
-Candidate Email: ${profile.email || ""}
-Candidate Phone: ${profile.phone || ""}
-Candidate Location: ${profile.location || ""}
-Candidate Summary: ${profile.summary || ""}
-Skills: ${Array.isArray(profile.skills) ? profile.skills.map((s: any) => s.name || s).join(", ") : ""}
-Experience: ${Array.isArray(profile.experiences) ? profile.experiences.map((e: any) => `${e.position || ""} at ${e.company || ""}: ${e.description || "no description given"}`).join("\n") : ""}
-Projects: ${Array.isArray(profile.projects) ? profile.projects.map((p: any) => `${p.name || ""}: ${p.description || "no description given"}`).join("\n") : ""}
-
-## Rules you MUST follow
-These are non-negotiable constraints on the cover letter's content and structure, configured by the candidate:
-${effectiveRules.map((r) => `- ${r}`).join("\n")}
-
-## Your task
-Write a genuine, specific cover letter — not a template with the blanks filled in. Read the job
-description and this candidate's actual background, then:
-- Reference concrete things from THIS job posting (the role's actual responsibilities, the company's
-  actual focus if mentioned) rather than generic phrases like "I am excited about this opportunity."
-- Pick 1-2 specific experiences or projects from the candidate's background that most directly connect
-  to what this job needs, and explain the connection concretely — don't just list their whole resume
-  again in prose form.
-- Only claim things the candidate's actual data supports. Don't invent achievements or skills not
-  present above.
-- Keep the tone professional but let it sound like a real person wrote it, not a template.
-- Follow the rules listed above strictly — they take precedence over any of the guidance in this section
-  if the two ever conflict.
-
-Return a JSON object with keys: CANDIDATE_NAME, CANDIDATE_EMAIL, CANDIDATE_PHONE, CANDIDATE_LOCATION, CANDIDATE_OPENING_PARAGRAPH, CANDIDATE_BODY_PARAGRAPH_1, CANDIDATE_BODY_PARAGRAPH_2, CANDIDATE_CLOSING_PARAGRAPH.
-Each paragraph value should be a complete LaTeX paragraph. You MUST escape every LaTeX special character in any raw text you include: & as \\&, % as \\%, # as \\#, _ as \\_, $ as \\$, { as \\{, } as \\}. This is critical — unescaped special characters will break compilation. Do not include emoji or other non-Latin symbol characters.
-Return ONLY valid JSON, no markdown fences.`;
-
-    let result: string
-    try {
-      result = await aiService.generate(prompt);
-    } catch {
-      return this.buildFallbackCoverContent(profile, job);
-    }
-    try {
-      const cleaned = result.replace(/```json\n?|\n?```/g, "").trim();
-      const parsed = JSON.parse(cleaned);
-      for (const key of Object.keys(parsed)) {
-        if (typeof parsed[key] === "string") {
-          parsed[key] = stripUnrenderableUnicode(parsed[key]);
-        }
+      try {
+        const checked = check(parseObject(response))
+        if (!best || checked.problems.length < best.problems.length) best = checked
+        if (best.problems.length === 0) break
+      } catch (err) {
+        error = `The AI's answer couldn't be used: ${errorText(err)}`
       }
-      return parsed;
-    } catch {
-      return this.buildFallbackCoverContent(profile, job);
+    }
+    if (!best) console.warn("[documents] AI writing failed, using the profile's own text:", error)
+    return { result: best, error: best ? undefined : error }
+  }
+
+  async buildCv(
+    job: JobForPrompt,
+    profile: FullProfile,
+    templateLatex: string,
+    ai: AiAdapter,
+    rules?: string[]
+  ): Promise<BuildResult> {
+    const effectiveRules = rules && rules.length > 0 ? rules : DEFAULT_CV_RULES
+    const projectLimit = maxProjects(effectiveRules)
+    const prompt = `Write the text of a CV for this candidate, tailored to this job.
+
+## Job
+${jobSection(job)}
+
+## Candidate profile
+${profileSections(profile)}
+
+## Honesty
+${HONESTY}
+
+${rulesSection(effectiveRules)}
+
+## What to write
+- summary: 2-3 sentences on what the candidate has done that matters for THIS job. Be concrete; avoid phrases that fit anyone ("results-driven", "passionate").
+- experience: one item for EVERY entry E1, E2…, with up to ${MAX_BULLETS} bullets, the most relevant to the job first. Base them on that entry's own description and achievements, and keep its figures exactly as they are. Use an empty bullet list if the entry has nothing relevant.
+- projects: the ${projectLimit} most relevant at most, by id, each with one sentence on what it is and which of its technologies matter here. Only projects from the list.
+- skills: names copied exactly from the candidate's skills, the most relevant to the job first.
+
+Job titles, companies, dates, education, certifications and contact details are added automatically: don't repeat them.
+
+${PLAIN}
+
+Return only this JSON object:
+{"summary": "…", "experience": [{"id": "E1", "bullets": ["…"]}], "projects": [{"id": "P1", "description": "…"}], "skills": ["…"]}`
+
+    const { result, error } = await this.write(prompt, ai, (answer) => checkCv(answer, job, profile))
+
+    const prose = result?.prose ?? null
+    const photo = this.buildPhotoInclude(profile.profilePictureUrl)
+    const render = (trim?: Trim) =>
+      this.fill(templateLatex, {
+        ...contactFields(profile),
+        ...renderCv(profile, prose, projectLimit, trim),
+        CANDIDATE_PHOTO: photo,
+        CANDIDATE_PHOTO_LINE: photo ? `${photo}\\\\[6pt]` : "",
+      })
+
+    return this.finish(
+      render(),
+      TRIMS.map((trim) => () => render(trim)),
+      { usedAi: prose !== null, aiError: error, removed: result?.problems ?? [], translated: result?.translated ?? false, onePage: wantsOnePage(effectiveRules) }
+    )
+  }
+
+  async buildCoverLetter(
+    job: JobForPrompt,
+    profile: FullProfile,
+    templateLatex: string,
+    ai: AiAdapter,
+    rules?: string[]
+  ): Promise<BuildResult> {
+    const effectiveRules = rules && rules.length > 0 ? rules : DEFAULT_COVER_LETTER_RULES
+    const prompt = `Write a cover letter from this candidate for this job.
+
+## Job
+${jobSection(job)}
+
+## Candidate profile
+${profileSections(profile)}
+
+## Honesty
+${HONESTY}
+
+${rulesSection(effectiveRules)}
+
+## What to write
+- opening: the role applied for, and the strongest real link between the candidate and this job.
+- body1 and body2: one or two experiences or projects from the profile that connect most directly to what the job needs. Explain the connection; don't retell the CV.
+- closing: a short, plain ending.
+Write in the first person, like a real person, with concrete things from this posting rather than phrases such as "I am excited about this opportunity". About 250 words in all.
+The greeting ("Dear…"), the sign-off ("Sincerely") and the name are added automatically: leave them out.
+
+${PLAIN}
+
+Return only this JSON object:
+{"opening": "…", "body1": "…", "body2": "…", "closing": "…"}`
+
+    const { result, error } = await this.write(prompt, ai, (answer) => checkCoverLetter(answer, job, profile))
+
+    const plain = this.buildFallbackCoverContent(profile, job)
+    const own: Record<LetterKey, string> = {
+      opening: plain.CANDIDATE_OPENING_PARAGRAPH,
+      body1: plain.CANDIDATE_BODY_PARAGRAPH_1,
+      body2: plain.CANDIDATE_BODY_PARAGRAPH_2,
+      closing: plain.CANDIDATE_CLOSING_PARAGRAPH,
+    }
+    const text = { ...own }
+    if (result) for (const key of LETTER_KEYS) text[key] = escapeLatex(result.prose[key])
+    const latex = this.fill(templateLatex, {
+      ...contactFields(profile),
+      JOB_COMPANY: escapeLatex(job.company),
+      CANDIDATE_OPENING_PARAGRAPH: text.opening || own.opening,
+      // Everything in the middle was unsupported: say it in the profile's words.
+      CANDIDATE_BODY_PARAGRAPH_1: text.body1 || (text.body2 ? "" : own.body1),
+      CANDIDATE_BODY_PARAGRAPH_2: text.body2,
+      CANDIDATE_CLOSING_PARAGRAPH: text.closing || own.closing,
+    })
+
+    return this.finish(latex, [], {
+      usedAi: result !== null,
+      aiError: error,
+      removed: result?.problems ?? [],
+      translated: result?.translated ?? false,
+      onePage: wantsOnePage(effectiveRules),
+    })
+  }
+
+  private fill(template: string, content: Record<string, string>): string {
+    const latex = this.replacePlaceholders(stripEmptySections(template, content), content)
+    return content.CANDIDATE_PHOTO && latex.includes("\\includegraphics") && !latex.includes("graphicx")
+      ? latex.replace("\\begin{document}", "\\usepackage{graphicx}\n\\begin{document}")
+      : latex
+  }
+
+  private async finish(
+    latex: string,
+    shorter: Array<() => string>,
+    info: { usedAi: boolean; aiError?: string; removed: string[]; translated: boolean; onePage: boolean }
+  ): Promise<BuildResult> {
+    const warnings: string[] = []
+    if (info.removed.length > 0) {
+      const count = info.removed.length === 1 ? "a statement" : `${info.removed.length} statements`
+      warnings.push(`Left out ${count} your profile doesn't support. ${info.removed.slice(0, 3).join("; ")}`)
+    }
+
+    if (info.translated) {
+      warnings.push(
+        "The text isn't in the same language as your profile, so only its figures and names could be checked. Read it carefully."
+      )
+    }
+
+    let pages: number | null = null
+    if (info.onePage) {
+      try {
+        let fitted = await fitOnePage(this.compiler, latex)
+        // Still too long at the smallest readable size: shorten the text.
+        if (fitted.pages !== null && fitted.pages > 1) {
+          for (const render of shorter) {
+            const attempt = tighten(render(), TIGHTEST)
+            const { pdf, pageCount } = await this.compiler.compile(attempt)
+            if (pageCount !== 1) continue
+            fitted = { latex: attempt, pdf, pages: 1 }
+            warnings.push("Some details were left out so that the CV fits on one page.")
+            break
+          }
+        }
+        latex = fitted.latex
+        pages = fitted.pages
+        if (pages !== null && pages > 1) warnings.push(`The document takes ${pages} pages: shorten it to fit on one.`)
+      } catch (err) {
+        // Saving compiles again, and reports the error if it's a real one.
+        console.warn("[documents] Could not check the page count:", errorText(err).split("\n")[0])
+        warnings.push("The page count couldn't be checked: save the document to see the PDF.")
+      }
+    }
+    return {
+      latex,
+      usedAi: info.usedAi,
+      ...(info.usedAi ? {} : { aiError: info.aiError ?? "No AI provider configured" }),
+      warnings,
+      pages,
     }
   }
 
-  buildFallbackContent(profile: any): Record<string, string> {
-    const name = escapeLatex(profile.name) || "Candidate";
-    const skills = Array.isArray(profile.skills) && profile.skills.length > 0
-      ? profile.skills.map((s: any) => `\\item ${escapeLatex(s.name || s)}`).join("\n")
-      : "\\item N/A";
-    const experience = Array.isArray(profile.experiences) && profile.experiences.length > 0
-      ? profile.experiences
-          .map(
-            (e: any) =>
-              `\\item \\textbf{${escapeLatex(e.position)}} -- ${escapeLatex(e.company)} \\\\ ${escapeLatex(e.startDate)} -- ${e.current ? "Present" : escapeLatex(e.endDate)} \\\\ ${escapeLatex(e.description)}`
-          )
-          .join("\n")
-      : "\\item N/A";
-    const education = Array.isArray(profile.education) && profile.education.length > 0
-      ? profile.education.map((e: any) => `\\item \\textbf{${escapeLatex(e.degree)}} -- ${escapeLatex(e.institution)} (${formatYear(e.endDate)})`).join("\n")
-      : "\\item N/A";
-    const projects = Array.isArray(profile.projects) && profile.projects.length > 0
-      ? profile.projects.map((p: any) => `\\item \\textbf{${escapeLatex(p.name)}} -- ${escapeLatex(p.description)}`).join("\n")
-      : "\\item N/A";
-    const certifications = Array.isArray(profile.certifications) && profile.certifications.length > 0
-      ? profile.certifications.map((c: any) => `\\item ${escapeLatex(c.name)}${c.issuer ? ` -- ${escapeLatex(c.issuer)}` : ""}`).join("\n")
-      : "\\item N/A";
-
-    return {
-      CANDIDATE_NAME: name,
-      CANDIDATE_EMAIL: escapeLatex(profile.email),
-      CANDIDATE_PHONE: escapeLatex(profile.phone),
-      CANDIDATE_LOCATION: escapeLatex(profile.location),
-      CANDIDATE_SKILLS: `\\begin{itemize}[leftmargin=*]\n${skills}\n\\end{itemize}`,
-      CANDIDATE_SUMMARY: escapeLatex(profile.summary),
-      CANDIDATE_EXPERIENCE: `\\begin{itemize}[leftmargin=*]\n${experience}\n\\end{itemize}`,
-      CANDIDATE_EDUCATION: `\\begin{itemize}[leftmargin=*]\n${education}\n\\end{itemize}`,
-      CANDIDATE_PROJECTS: `\\begin{itemize}[leftmargin=*]\n${projects}\n\\end{itemize}`,
-      CANDIDATE_CERTIFICATIONS: `\\begin{itemize}[leftmargin=*]\n${certifications}\n\\end{itemize}`,
-      CANDIDATE_LINKEDIN: escapeLatex(profile.linkedInUrl),
-      CANDIDATE_GITHUB: escapeLatex(profile.githubUsername),
-    };
+  // The CV's content straight from the profile, without AI.
+  buildFallbackContent(profile: FullProfile): Record<string, string> {
+    return { ...contactFields(profile), ...renderCv(profile, null, DEFAULT_MAX_PROJECTS) }
   }
 
-  buildFallbackCoverContent(profile: any, job: any): Record<string, string> {
-    const name = escapeLatex(profile.name) || "Candidate";
-    const jobTitle = escapeLatex(job.title) || "open position";
-    const company = escapeLatex(job.company) || "your company";
-    const summary = escapeLatex(profile.summary) || "the relevant field";
-    const skillsList = Array.isArray(profile.skills) && profile.skills.length > 0
-      ? profile.skills.slice(0, 5).map((s: any) => escapeLatex(s.name || s)).join(", ")
-      : "various technologies";
-
+  buildFallbackCoverContent(profile: FullProfile, job: JobForPrompt): Record<string, string> {
+    const latest = byNewest(profile.experiences)[0]
+    const skills = profile.skills.slice(0, 6).map((s) => s.name).join(", ")
+    const role = latest
+      ? `${latest.current ? "I currently work" : "Most recently I worked"} as ${latest.position} at ${sentenceEnd(latest.company)} ${shorten(latest.description || "", 300)}`
+      : ""
     return {
-      CANDIDATE_NAME: name,
-      CANDIDATE_EMAIL: escapeLatex(profile.email),
-      CANDIDATE_PHONE: escapeLatex(profile.phone),
-      CANDIDATE_LOCATION: escapeLatex(profile.location),
-      CANDIDATE_OPENING_PARAGRAPH: `I am writing to express my strong interest in the ${jobTitle} at ${company}. With my background in ${summary}, I am confident I would be a valuable addition to your team.`,
-      CANDIDATE_BODY_PARAGRAPH_1: `My experience includes working with ${skillsList}, which directly aligns with the requirements of this role. I am passionate about delivering high-quality work and collaborating with talented teams.`,
-      CANDIDATE_BODY_PARAGRAPH_2: `I am particularly drawn to ${company} because of its mission and impact in the industry. I believe my skills and enthusiasm make me a strong candidate for this position.`,
-      CANDIDATE_CLOSING_PARAGRAPH: `Thank you for considering my application. I would welcome the opportunity to discuss how my experience and skills can contribute to ${company}. I look forward to hearing from you.`,
-    };
+      ...contactFields(profile),
+      CANDIDATE_OPENING_PARAGRAPH: escapeLatex(
+        `I am writing to apply for the ${job.title} position at ${sentenceEnd(job.company)} ${shorten(profile.summary || "", 400)}`.trim()
+      ),
+      CANDIDATE_BODY_PARAGRAPH_1: escapeLatex(role.trim()),
+      CANDIDATE_BODY_PARAGRAPH_2: skills ? escapeLatex(`My skills include ${skills}.`) : "",
+      CANDIDATE_CLOSING_PARAGRAPH:
+        "Thank you for considering my application. I would welcome the opportunity to talk about the role, and I look forward to hearing from you.",
+    }
   }
 
   replacePlaceholders(template: string, content: Record<string, string>): string {
-    let result = template;
+    let result = template
     for (const [key, value] of Object.entries(content)) {
-      result = result.replace(new RegExp(`\\\\${key}`, "g"), value);
+      // Function replacer: the content can contain "$", which a string
+      // replacement would interpret as $&, $1, $$ patterns. \b stops
+      // \CANDIDATE_X matching \CANDIDATE_XY.
+      result = result.replace(new RegExp(`\\\\${key}\\b`, "g"), () => value)
     }
-    return result;
-  }
-
-  async buildCv(job: any, profile: any, templateId: string, aiService: any, rules?: string[], compile = true): Promise<{ latex: string; pdf: Buffer | null }> {
-    const template = this.getTemplate(templateId, "cv") as CvTemplateData;
-    const content = await this.generateCvContent(job, profile, aiService, rules);
-
-    const photoInclude = this.buildPhotoInclude(profile.profilePictureUrl || "");
-    content.CANDIDATE_PHOTO = photoInclude;
-
-    let latex = this.replacePlaceholders(template.latexCode, content);
-
-    if (photoInclude && !latex.includes("graphicx")) {
-      latex = latex.replace("\\begin{document}", "\\usepackage{graphicx}\n\\begin{document}");
-    }
-
-    if (!compile) return { latex, pdf: null };
-
-    const pdf = await this.compiler.compile(latex);
-    return { latex, pdf };
-  }
-
-  async buildCoverLetter(job: any, profile: any, templateId: string, aiService: any, rules?: string[], compile = true): Promise<{ latex: string; pdf: Buffer | null }> {
-    const template = this.getTemplate(templateId, "cover") as CoverLetterTemplateData;
-    const content = await this.generateCoverContent(job, profile, aiService, rules);
-    const latex = this.replacePlaceholders(template.latexCode, content);
-
-    if (!compile) return { latex, pdf: null };
-
-    const pdf = await this.compiler.compile(latex);
-    return { latex, pdf };
+    return result
   }
 }

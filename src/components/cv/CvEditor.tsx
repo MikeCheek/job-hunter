@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Edit, Save, RotateCcw, Copy, Check } from "lucide-react";
+import { Edit, RotateCcw, Copy, Check } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,9 +23,10 @@ export default function CvEditor({
   readOnly = false,
 }: CvEditorProps) {
   const [isEditing, setIsEditing] = useState(!readOnly);
-  const [code, setCode] = useState(latexCode ?? "");
   const [copied, setCopied] = useState(false);
 
+  // The text belongs to the page: regenerating or saving can replace it.
+  const code = latexCode ?? "";
   const lines = code ? code.split("\n").length : 0;
   const chars = code?.length ?? 0;
 
@@ -36,7 +37,6 @@ export default function CvEditor({
   };
 
   const handleChange = (value: string) => {
-    setCode(value);
     onChange?.(value);
   };
 

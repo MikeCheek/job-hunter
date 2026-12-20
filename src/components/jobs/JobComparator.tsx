@@ -6,7 +6,7 @@ import {
   GitCompareArrows,
   MapPin,
   Briefcase,
-  DollarSign,
+  Banknote,
   Check,
   X,
   Loader2,
@@ -26,7 +26,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { MatchScoreDisplay } from "@/components/jobs/MatchScoreDisplay"
-import { cn } from "@/lib/utils"
 import type { Job, JobAnalysis } from "@prisma/client"
 
 type JobWithAnalysis = Job & { analysis?: JobAnalysis | null }
@@ -37,8 +36,7 @@ interface ComparisonResult {
     title: string
     company: string
     location: string | null
-    salaryMin: number | null
-    salaryMax: number | null
+    salary: string | null
     jobType: string | null
     remote: boolean | null
     matchScore: number | null
@@ -121,12 +119,6 @@ export function JobComparator() {
     } finally {
       setIsLoading(false)
     }
-  }
-
-  function getJobLabel(id: string) {
-    const job = jobs.find((j) => j.id === id)
-    if (!job) return "Select a job"
-    return `${job.title} @ ${job.company}`
   }
 
   return (
@@ -224,12 +216,8 @@ export function JobComparator() {
                   )}
 
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <DollarSign className="size-4" />
-                    <span>
-                      {job.salaryMin || job.salaryMax
-                        ? `${job.salaryMin ? `$${(job.salaryMin / 1000).toFixed(0)}k` : "?"} - ${job.salaryMax ? `$${(job.salaryMax / 1000).toFixed(0)}k` : "?"}`
-                        : "Not specified"}
-                    </span>
+                    <Banknote className="size-4" />
+                    <span>{job.salary ?? "Not specified"}</span>
                   </div>
 
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">

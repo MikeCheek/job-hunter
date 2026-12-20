@@ -92,7 +92,11 @@ export function CompanyForm({
 
   React.useEffect(() => {
     if (open) {
-      setForm({ ...defaultData, ...initialData })
+      // Deferred: running the loader/setters synchronously inside the effect
+      // triggers an extra cascading render (react-hooks/set-state-in-effect).
+      queueMicrotask(() => {
+        setForm({ ...defaultData, ...initialData })
+      })
     }
   }, [open, initialData])
 

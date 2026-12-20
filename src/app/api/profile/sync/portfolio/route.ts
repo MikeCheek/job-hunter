@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
         skills: data.technologies,
       },
     })
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to fetch portfolio data" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Failed to fetch portfolio data" }, { status: 500 })
   }
 }

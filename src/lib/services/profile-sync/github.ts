@@ -59,7 +59,7 @@ export class GitHubSync {
     const headers: Record<string, string> = {
       Accept: "application/vnd.github.v3+json",
     };
-    const authToken = token || process.env.GITHUB_TOKEN;
+    const authToken = (token || process.env.GITHUB_TOKEN)?.trim();
     if (authToken) {
       headers.Authorization = `Bearer ${authToken}`;
     }
@@ -92,60 +92,88 @@ export class GitHubSync {
     }
   }
 
+  private async fetchLanguages(languagesUrl: string, headers: Record<string, string>): Promise<string[]> {
+    try {
+      const res = await axios.get(languagesUrl, { headers, timeout: 10000 });
+      return Object.keys(res.data);
+    } catch {
+      return [];
+    }
+  }
+
   async fetchProfile(username: string, token?: string): Promise<GitHubProfileData> {
     const headers = this.authHeaders(token);
 
-    const userResponse = await axios.get(`${this.apiBase}/users/${username}`, {
-      headers,
-      timeout: 15000,
-    });
-
-    const reposResponse = await axios.get(`${this.apiBase}/users/${username}/repos`, {
-      headers,
-      params: {
-        sort: "updated",
-        direction: "desc",
-        per_page: 30,
-      },
-      timeout: 15000,
-    });
+    let userResponse, reposResponse;
+    try {
+      [userResponse, reposResponse] = await Promise.all([
+        axios.get(`${this.apiBase}/users/${username}`, { headers, timeout: 15000 }),
+        axios.get(`${this.apiBase}/users/${username}/repos`, {
+          headers,
+          params: { sort: "updated", direction: "desc", per_page: 30 },
+          timeout: 15000,
+        }),
+      ]);
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        if (err.response?.status === 404) {
+          throw new Error(`GitHub user "${username}" not found.`);
+        }
+        if (err.response?.status === 401) {
+          throw new Error(
+            `GitHub rejected the configured token as invalid ("Bad credentials"). It may be expired, revoked, or mistyped — generate a fresh token at github.com/settings/tokens and update it in Settings.`
+          );
+        }
+        if (err.response?.status === 403 && err.response?.headers?.["x-ratelimit-remaining"] === "0") {
+          const resetAt = err.response.headers["x-ratelimit-reset"];
+          const resetTime = resetAt ? new Date(Number(resetAt) * 1000).toLocaleTimeString() : "shortly";
+          throw new Error(
+            token || process.env.GITHUB_TOKEN
+              ? `GitHub API rate limit exceeded even with a token configured. Resets at ${resetTime}.`
+              : `GitHub API rate limit exceeded (unauthenticated requests are limited to 60/hour). Add a GITHUB_TOKEN to raise this to 5,000/hour. Resets at ${resetTime}.`
+          );
+        }
+      }
+      throw err;
+    }
 
     const repos = reposResponse.data;
-    const projects: GitHubProject[] = [];
+    // Fetched with limited concurrency rather than one repo fully at a
+    // time — 30 repos previously meant up to 60 sequential requests
+    // (languages + readme per repo), which is both slow and a fast way to
+    // burn through GitHub's unauthenticated rate limit (60/hour) in a
+    // single sync.
+    const CONCURRENCY = 5;
+    const nonForkRepos = repos.filter((r: { fork?: boolean }) => !r.fork);
+    const projects: GitHubProject[] = new Array(nonForkRepos.length);
 
-    for (const repo of repos) {
-      if (repo.fork) continue;
+    let index = 0;
+    async function worker(this: GitHubSync) {
+      while (index < nonForkRepos.length) {
+        const i = index++;
+        const repo = nonForkRepos[i];
+        const [languages, readme] = await Promise.all([
+          this.fetchLanguages(repo.languages_url, headers),
+          this.fetchReadme(username, repo.name, headers),
+        ]);
 
-      let languages: string[] = [];
-      try {
-        const langResponse = await axios.get(repo.languages_url, { headers, timeout: 10000 });
-        languages = Object.keys(langResponse.data);
-      } catch {
-        // skip languages if fetch fails
+        const description = repo.description || (readme ? summarizeReadme(readme) : "");
+
+        projects[i] = {
+          name: repo.name,
+          description,
+          repoUrl: repo.html_url,
+          url: repo.homepage || "",
+          readme,
+          languages,
+          stars: repo.stargazers_count,
+          forks: repo.forks_count,
+          topics: repo.topics || [],
+          lastUpdated: repo.updated_at,
+        };
       }
-
-      const readme = await this.fetchReadme(username, repo.name, headers);
-
-      // Most repos don't have a GitHub description set — fall back to a
-      // README-derived summary so the project isn't left with a blank one.
-      const description = repo.description || (readme ? summarizeReadme(readme) : "");
-
-      projects.push({
-        name: repo.name,
-        description,
-        // repoUrl is always the GitHub repo page itself; url is the live/
-        // deployed project site (GitHub's "homepage" field), which is a
-        // different thing and was previously not captured at all.
-        repoUrl: repo.html_url,
-        url: repo.homepage || "",
-        readme,
-        languages,
-        stars: repo.stargazers_count,
-        forks: repo.forks_count,
-        topics: repo.topics || [],
-        lastUpdated: repo.updated_at,
-      });
     }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, nonForkRepos.length) }, () => worker.call(this)));
 
     return {
       username,

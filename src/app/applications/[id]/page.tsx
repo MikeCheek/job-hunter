@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
+import Link from "next/link"
 import {
   ArrowLeft,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   Trash2,
   Calendar,
+  ChevronDown,
   Loader2,
   GitBranch,
 } from "lucide-react"
@@ -18,7 +20,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/applications/StatusBadge"
 import { StatusTimeline } from "@/components/applications/StatusTimeline"
 import { NotesEditor } from "@/components/applications/NotesEditor"
@@ -40,8 +41,9 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@/components/ui/dialog"
-import { cn, formatDateShort, getScoreColor, getScoreBg } from "@/lib/utils"
-import type { Application, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
+import { toast } from "@/lib/toast"
+import { cn, getScoreColor, getScoreBg } from "@/lib/utils"
+import type { Application, ApplicationStatus, Job, JobAnalysis, CvVersion, CoverLetterVersion } from "@prisma/client"
 
 type ApplicationWithRelations = Application & {
   job: Job & { analysis?: JobAnalysis | null }
@@ -84,8 +86,8 @@ export default function ApplicationDetailPage() {
       if (res.ok) {
         const data = await res.json()
         setApplication(data)
-        if (data.followUpDate) setFollowUpDate(data.followUpDate.split("T")[0])
-        if (data.interviewDate) setInterviewDate(data.interviewDate.split("T")[0])
+        setFollowUpDate(data.followUpDate?.split("T")[0] ?? "")
+        setInterviewDate(data.interviewDate?.split("T")[0] ?? "")
         setStatusHistory([
           { status: data.status, date: data.createdAt },
           ...(data.updatedAt !== data.createdAt
@@ -101,7 +103,11 @@ export default function ApplicationDetailPage() {
   }, [applicationId])
 
   useEffect(() => {
-    fetchApplication()
+    // Deferred: running the loader/setters synchronously inside the effect
+    // triggers an extra cascading render (react-hooks/set-state-in-effect).
+    queueMicrotask(() => {
+      fetchApplication()
+    })
   }, [fetchApplication])
 
   async function handleStatusChange(status: string) {
@@ -112,16 +118,15 @@ export default function ApplicationDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       })
-      if (res.ok) {
-        const updated = await res.json()
-        setApplication((prev) => (prev ? { ...prev, status: updated.status } : prev))
-        setStatusHistory((prev) => [
-          { status: updated.status, date: new Date().toISOString() },
-          ...prev,
-        ])
-      }
+      if (!res.ok) throw new Error("Status update failed")
+      const updated = await res.json()
+      setApplication((prev) => (prev ? { ...prev, status: updated.status } : prev))
+      setStatusHistory((prev) => [
+        { status: updated.status, date: new Date().toISOString() },
+        ...prev,
+      ])
     } catch {
-      console.error("Failed to update status")
+      toast.error("Couldn't update the application status. Try again.")
     } finally {
       setIsUpdating(false)
     }
@@ -225,241 +230,219 @@ export default function ApplicationDetailPage() {
   const score = job.analysis?.matchScore
 
   return (
-    <div className="mx-auto max-w-3xl flex flex-col gap-6 p-6">
-      <Button variant="ghost" size="sm" onClick={() => router.push("/applications")} className="w-fit">
-        <ArrowLeft className="size-4" />
-        Back to Applications
+    <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-4 px-4 py-6 sm:gap-6 sm:px-7 lg:px-9 lg:py-8">
+      <Button variant="ghost" size="sm" className="w-fit" render={<Link href="/applications" />} nativeButton={false}>
+        <ArrowLeft /> Back to Applications
       </Button>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3 pt-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex-1 min-w-0">
-              <h1 className="text-xl font-semibold">{job.title}</h1>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Building2 className="size-4" />
-                {job.company}
-              </div>
-              {job.location && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <MapPin className="size-3.5" />
-                  {job.location}
+      <header className="space-y-3">
+        <h1 className="wrap-break-word text-3xl font-semibold tracking-tight sm:text-4xl">{job.title}</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <Building2 className="size-4 shrink-0" />
+            <span className="wrap-break-word">{job.company}</span>
+          </span>
+          {job.location && (
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <MapPin className="size-4 shrink-0" />
+              <span className="wrap-break-word">{job.location}</span>
+            </span>
+          )}
+          {job.sourceUrl && (
+            <a href={job.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              <ExternalLink className="size-4" /> Open original listing
+            </a>
+          )}
+        </div>
+      </header>
+
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
+          <Card className="border-t-2 border-t-primary/70">
+            <CardHeader>
+              <h2 className="text-lg font-semibold">Status and dates</h2>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="application-status">Status</Label>
+                  <Select value={application.status} disabled={isUpdating} onValueChange={(v) => v && handleStatusChange(v)}>
+                    <SelectTrigger id="application-status" aria-label="Change status" className="h-10 w-full">
+                      <SelectValue><StatusBadge status={application.status} /></SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUS_OPTIONS.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {status.toLowerCase().replace(/_/g, " ").replace(/^./, (letter) => letter.toUpperCase())}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {isUpdating && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Updating status...</p>}
                 </div>
-              )}
-            </div>
-            {score != null && (
-              <div
-                className={cn(
-                  "flex size-14 items-center justify-center rounded-full text-sm font-bold",
-                  getScoreBg(score),
-                  getScoreColor(score)
-                )}
-              >
-                {Math.round(score)}%
-              </div>
-            )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {job.sourceUrl && (
-              <a
-                href={job.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 text-sm text-primary hover:underline"
-              >
-                <ExternalLink className="size-3.5" />
-                View Original Listing
-              </a>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="follow-up-date" className="flex items-center gap-1.5">
+                    <Calendar className="size-4" /> Follow-up date
+                  </Label>
+                  <Input id="follow-up-date" type="date" className="h-10" value={followUpDate} onChange={(e) => handleFollowUpDateChange(e.target.value)} />
+                </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Status</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex items-center gap-3">
-            <StatusBadge status={application.status} />
-            <Select value={application.status} onValueChange={(v) => v && handleStatusChange(v)}>
-              <SelectTrigger className="w-52">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {STATUS_OPTIONS.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s.replace(/_/g, " ")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {isUpdating && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-          </div>
-
-          <Separator />
-
-          <StatusTimeline statuses={statusHistory} currentStatus={application.status} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <GitBranch className="size-4" />
-            Recruitment Pipeline
-          </CardTitle>
-        </CardHeader>
-        <PipelineSetup
-          applicationId={applicationId}
-          currentPipelineId={application.pipelineId}
-          onPipelineAssigned={fetchApplication}
-        />
-      </Card>
-
-      <RecruitmentPipeline applicationId={applicationId} />
-
-      {score != null && job.analysis && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Match Analysis</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <p className="text-sm text-muted-foreground">{job.analysis.summary}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {job.analysis.skillMatch.map((s) => (
-                <span key={s} className="rounded-md bg-green-100 px-2 py-0.5 text-xs text-green-800">
-                  {s}
-                </span>
-              ))}
-            </div>
-            {job.analysis.skillGap.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {job.analysis.skillGap.map((s) => (
-                  <span key={s} className="rounded-md bg-orange-100 px-2 py-0.5 text-xs text-orange-800">
-                    {s}
-                  </span>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Notes</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <NotesEditor
-            value={application.notes || ""}
-            onBlur={handleNotesBlur}
-            placeholder="Add notes about this application..."
-          />
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <CardContent className="flex flex-col gap-2 pt-4">
-            <Label>Attached CV</Label>
-            {application.cvVersion ? (
-              <div className="flex items-center gap-2">
-                <FileText className="size-4 text-muted-foreground" />
-                <span className="text-sm">{application.cvVersion.name || "CV Version"}</span>
-                {application.cvVersion.pdfPath && (
-                  <a
-                    href={application.cvVersion.pdfPath}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-primary hover:underline"
-                  >
-                    Download
-                  </a>
+                {(interviewDate || application.status === "INTERVIEW_SCHEDULED" ||
+                  application.status === "INTERVIEW_COMPLETED" || application.status === "TECHNICAL_ASSESSMENT") && (
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="interview-date" className="flex items-center gap-1.5">
+                      <Calendar className="size-4" /> Interview date
+                    </Label>
+                    <Input id="interview-date" type="date" className="h-10" value={interviewDate} onChange={(e) => handleInterviewDateChange(e.target.value)} />
+                  </div>
                 )}
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No CV attached</p>
-            )}
-            <Button variant="outline" size="sm" onClick={handleGenerateCv}>
-              <Sparkles className="size-3.5" />
-              Generate CV
-            </Button>
-          </CardContent>
-        </Card>
 
-        <Card>
-          <CardContent className="flex flex-col gap-2 pt-4">
-            <Label>Attached Cover Letter</Label>
-            {application.coverLetterVersion ? (
-              <div className="flex items-center gap-2">
-                <FileText className="size-4 text-muted-foreground" />
-                <span className="text-sm">
-                  {application.coverLetterVersion.name || "Cover Letter Version"}
-                </span>
-                {application.coverLetterVersion.pdfPath && (
-                  <a
-                    href={application.coverLetterVersion.pdfPath}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-primary hover:underline"
-                  >
-                    Download
-                  </a>
-                )}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No cover letter attached</p>
-            )}
-            <Button variant="outline" size="sm" onClick={handleGenerateCoverLetter}>
-              <Sparkles className="size-3.5" />
-              Generate Cover Letter
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+              <details className="group/history border-t pt-2">
+                <summary className="flex w-fit list-none items-center gap-2 rounded py-1.5 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                  Status history <ChevronDown className="size-4 group-open/history:rotate-180" />
+                </summary>
+                <div className="pt-3"><StatusTimeline statuses={statusHistory} currentStatus={application.status} /></div>
+              </details>
+            </CardContent>
+          </Card>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {(application.status === "INTERVIEW_SCHEDULED" ||
-          application.status === "INTERVIEW_COMPLETED" ||
-          application.status === "TECHNICAL_ASSESSMENT") && (
           <Card>
-            <CardContent className="flex flex-col gap-2 pt-4">
-              <Label htmlFor="interview-date" className="flex items-center gap-1.5">
-                <Calendar className="size-3.5" />
-                Interview Date
-              </Label>
-              <Input
-                id="interview-date"
-                type="date"
-                value={interviewDate}
-                onChange={(e) => handleInterviewDateChange(e.target.value)}
+            <CardHeader>
+              <CardTitle>Notes</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <NotesEditor
+                value={application.notes || ""}
+                onBlur={handleNotesBlur}
+                placeholder="Add notes about this application..."
               />
             </CardContent>
           </Card>
-        )}
 
-        <Card>
-          <CardContent className="flex flex-col gap-2 pt-4">
-            <Label htmlFor="follow-up-date" className="flex items-center gap-1.5">
-              <Calendar className="size-3.5" />
-              Follow-up Date
-            </Label>
-            <Input
-              id="follow-up-date"
-              type="date"
-              value={followUpDate}
-              onChange={(e) => handleFollowUpDateChange(e.target.value)}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <GitBranch className="size-4" />
+                Recruitment Pipeline
+              </CardTitle>
+            </CardHeader>
+            <PipelineSetup
+              applicationId={applicationId}
+              currentPipelineId={application.pipelineId}
+              onPipelineAssigned={fetchApplication}
             />
-          </CardContent>
-        </Card>
+          </Card>
+
+          <RecruitmentPipeline
+            applicationId={applicationId}
+            onStatusChange={(status) =>
+              setApplication((prev) => (prev ? { ...prev, status: status as ApplicationStatus } : prev))
+            }
+          />
+        </div>
+
+        <aside aria-label="Application documents and match" className="min-w-0 space-y-4">
+          <section aria-labelledby="application-documents" className="space-y-3">
+            <h2 id="application-documents" className="text-lg font-semibold">Documents</h2>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+              <Card>
+                <CardContent className="flex flex-col gap-2">
+                  <h3 className="font-semibold">CV</h3>
+                  {application.cvVersion ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FileText className="size-4 text-muted-foreground" />
+                      <span className="min-w-0 wrap-break-word text-sm">{application.cvVersion.name || "CV Version"}</span>
+                      {application.cvVersion.pdfPath && (
+                        <a
+                          href={application.cvVersion.pdfPath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-primary hover:underline"
+                        >
+                          Download
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">No CV attached</p>
+                  )}
+                  <Button variant="outline" size="sm" className="w-fit" onClick={handleGenerateCv}>
+                    <Sparkles className="size-3.5" />
+                    Generate CV
+                  </Button>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="flex flex-col gap-2">
+                  <h3 className="font-semibold">Cover letter</h3>
+                  {application.coverLetterVersion ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FileText className="size-4 text-muted-foreground" />
+                      <span className="min-w-0 wrap-break-word text-sm">
+                        {application.coverLetterVersion.name || "Cover Letter Version"}
+                      </span>
+                      {application.coverLetterVersion.pdfPath && (
+                        <a
+                          href={application.coverLetterVersion.pdfPath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-primary hover:underline"
+                        >
+                          Download
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">No cover letter attached</p>
+                  )}
+                  <Button variant="outline" size="sm" className="w-fit" onClick={handleGenerateCoverLetter}>
+                    <Sparkles className="size-3.5" />
+                    Generate Cover Letter
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
+          </section>
+
+          {score != null && job.analysis && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Match analysis</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <span className={cn("w-fit rounded-md px-2 py-1 text-sm font-semibold", getScoreBg(score), getScoreColor(score))}>
+                  {Math.round(score)}% match
+                </span>
+                <p className="wrap-break-word text-sm leading-relaxed text-muted-foreground">{job.analysis.summary}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {job.analysis.skillMatch.map((s) => (
+                    <span key={s} className="rounded-md bg-green-100 px-2 py-0.5 text-xs text-green-800">
+                      {s}
+                    </span>
+                  ))}
+                </div>
+                {job.analysis.skillGap.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {job.analysis.skillGap.map((s) => (
+                      <span key={s} className="rounded-md bg-orange-100 px-2 py-0.5 text-xs text-orange-800">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </aside>
       </div>
 
       <div className="flex justify-end">
         <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <DialogTrigger
-            render={<Button variant="destructive" />}
+            render={<Button variant="outline" className="text-destructive" />}
           >
             <Trash2 className="size-4" />
             Delete Application

@@ -5,7 +5,7 @@ import { PortfolioSync } from "./portfolio";
 export interface SyncResult {
   source: string;
   success: boolean;
-  data?: any;
+  data?: unknown;
   error?: string;
 }
 
@@ -13,7 +13,7 @@ export interface SyncProfile {
   githubUsername?: string;
   kaggleUsername?: string;
   portfolioUrl?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export class ProfileSyncService {
@@ -29,8 +29,6 @@ export class ProfileSyncService {
 
   async syncAll(profile: SyncProfile): Promise<SyncResult[]> {
     const results: SyncResult[] = [];
-
-    const tasks: Promise<SyncResult>[] = [];
 
     if (profile.githubUsername) {
       results.push(...(await this.syncGithub(profile.githubUsername)));

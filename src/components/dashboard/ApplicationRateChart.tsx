@@ -11,6 +11,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts"
+import { sharedFetch } from "@/lib/shared-fetch"
 
 interface Application {
   createdAt: string
@@ -51,7 +52,7 @@ export function ApplicationRateChart() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch("/api/applications")
+        const res = await sharedFetch("/api/applications")
         if (!res.ok) throw new Error("Failed")
         const apps: Application[] = await res.json()
         setData(groupByMonth(apps))
@@ -75,33 +76,33 @@ export function ApplicationRateChart() {
         ) : (
           <ResponsiveContainer width="100%" height={300}>
             <LineChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 dataKey="month"
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={12}
                 tickLine={false}
               />
               <YAxis
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={12}
                 tickLine={false}
                 allowDecimals={false}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
-                  color: "hsl(var(--card-foreground))",
+                  color: "var(--card-foreground)",
                 }}
               />
               <Line
                 type="monotone"
                 dataKey="count"
-                stroke="hsl(217, 91%, 60%)"
+                stroke="var(--chart-2)"
                 strokeWidth={2}
-                dot={{ fill: "hsl(217, 91%, 60%)", r: 4 }}
+                dot={{ fill: "var(--chart-2)", r: 4 }}
                 activeDot={{ r: 6 }}
                 name="Applications"
               />

@@ -33,7 +33,15 @@ export async function PUT(
   try {
     const { id } = await params
     const body = await req.json()
-    const { name, website, careerPageUrl, logoUrl, industry, location, size, description, notes, isFavourite } = body
+    const { name, website, careerPageUrl, logoUrl, industry, location, size, description, notes, isFavourite, seenJobIds } = body
+
+    // Marks discovered career-page jobs as seen ("all" or a list of ids).
+    if (seenJobIds === "all" || Array.isArray(seenJobIds)) {
+      await db.companyJob.updateMany({
+        where: { companyId: id, ...(Array.isArray(seenJobIds) && { id: { in: seenJobIds.filter((v: unknown) => typeof v === "string") } }) },
+        data: { isNew: false },
+      })
+    }
 
     const company = await db.company.update({
       where: { id },

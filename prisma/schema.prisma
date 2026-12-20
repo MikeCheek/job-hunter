@@ -116,15 +116,35 @@ model Job {
   responsibilities  String[]
   salaryMin         Int?
   salaryMax         Int?
-  currency          String?   @default("USD")
+  // Null when the posting doesn't say which one.
+  currency          String?
+  // "hour", "day", "month" or "year": what salaryMin/Max are paid per.
+  // Null on jobs saved before this existed, whose amounts are yearly.
+  salaryPeriod      String?
   jobType           String?
   seniorityLevel    String?
   starred           Boolean   @default(false)
   remote            Boolean?
   originalLanguage    String?
   originalDescription String?  @db.Text
+  // What the description still needs. Null: nothing.
+  // "original": the ad's own words, not translated yet (done when it's opened).
+  // "raw": the whole page's text, to be cleaned up the same way.
+  // "snippet": only the beginning of the ad, all the job board gives.
+  textState         String?
+  // Two letters, e.g. "it". Null when neither the ad nor the search says.
+  country           String?
+  // The ad no longer takes applications, when it was last read.
+  closed            Boolean   @default(false)
+  // When the source confirmed an open or closed ad. Null on unchecked listings.
+  lastCheckedAt     DateTime?
+  // When a job board last listed it.
+  lastSeenAt        DateTime?
   source            String
   sourceUrl         String?
+  jobSourceId       String?
+  jobSource         JobSource? @relation(fields: [jobSourceId], references: [id], onDelete: SetNull)
+  hidden            Boolean    @default(false)
   postedDate        DateTime?
   scrapedAt         DateTime  @default(now())
 
@@ -133,6 +153,11 @@ model Job {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([hidden])
+  @@index([source])
+  @@index([jobSourceId])
 }
 
 model Company {
@@ -168,6 +193,8 @@ model CompanyJob {
   isNew       Boolean  @default(true)
 
   createdAt DateTime @default(now())
+
+  @@index([companyId])
 }
 
 model JobAnalysis {
@@ -176,6 +203,8 @@ model JobAnalysis {
   job     Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   matchScore       Float
+  // The text available when the score was generated. Null on older scores.
+  scoreEvidence    String?
   skillMatch       String[]
   skillGap         String[]
   experienceMatch  Boolean?
@@ -196,6 +225,8 @@ model Application {
   status      ApplicationStatus @default(SAVED)
   appliedDate DateTime?
   followUpDate DateTime?
+  // When the reminder for followUpDate was sent.
+  followUpRemindedAt DateTime?
 
   cvVersionId        String?
   cvVersion          CvVersion?         @relation(fields: [cvVersionId], references: [id], onDelete: SetNull)
@@ -203,7 +234,8 @@ model Application {
   coverLetterVersion   CoverLetterVersion? @relation(fields: [coverLetterVersionId], references: [id], onDelete: SetNull)
 
   pipelineId String?
-  pipeline   RecruitmentPipeline? @relation(fields: [pipelineId], references: [id])
+  // SetNull: deleting a pipeline detaches it instead of failing.
+  pipeline   RecruitmentPipeline? @relation(fields: [pipelineId], references: [id], onDelete: SetNull)
 
   applicationSteps ApplicationStep[]
 
@@ -213,6 +245,9 @@ model Application {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([jobId])
+  @@index([status])
 }
 
 enum ApplicationStatus {
@@ -331,7 +366,9 @@ model ApplicationStep {
   application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   stepId String
-  step   RecruitmentStep @relation(fields: [stepId], references: [id])
+  // Cascade: removing a step from a pipeline removes its per-application
+  // progress rows instead of blocking the delete.
+  step   RecruitmentStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
 
   status        StepStatus  @default(PENDING)
   notes         String?
@@ -361,11 +398,15 @@ model UserSettings {
   openrouterModel   String?
   ollamaBaseUrl     String?
   ollamaModel       String?
+  localAiBaseUrl    String?
+  localAiModel      String?
   temperature       Float   @default(0.7)
 
   githubToken   String?
   kaggleUsername String?
   kaggleKey      String?
+  adzunaAppId    String?
+  adzunaAppKey   String?
 
   cvRules String[] @default(["Maximum 1 page", "No text overflow — content must fit cleanly within the page", "Include at most 3 of the most relevant projects", "Always include education and work experience sections", "Highlight experience and skills tailored to the specific position being applied for", "List skills most relevant to the position first, then other skills", "Include a brief mention of soft skills and personal interests"])
   coverLetterRules String[] @default(["Maximum 1 page", "No text overflow — content must fit cleanly within the page", "Tailor the tone and content to the specific position and company", "Reference specific, genuine connections between the candidate's background and the role — avoid generic phrasing"])
@@ -375,8 +416,15 @@ model UserSettings {
   excludeKeywords  String[]
   minMatchScore    Float   @default(50)
 
+  // Indeed is country-specific: "www.indeed.com" (US), "it.indeed.com",
+  // "uk.indeed.com", "de.indeed.com", …
+  indeedDomain String @default("www.indeed.com")
+
+  // Runs the saved searches automatically and reports new jobs (see
+  // search-alerts.ts).
   emailAlerts    Boolean @default(false)
-  alertFrequency String  @default("daily")
+  alertFrequency String  @default("daily") // "daily" | "weekly"
+  followUpReminders Boolean @default(true)
 
   profileId String @unique
   profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
@@ -400,6 +448,12 @@ model ResearchTask {
   autoFetchDetails Boolean  @default(true)
   autoAnalyze      Boolean  @default(true)
 
+  // More results per place, and every job scored instead of the best few.
+  thorough        Boolean  @default(false)
+  // One entry per place and source: see SearchCoverage in research-task.ts.
+  coverage        Json     @default("[]")
+  // What it's doing now, e.g. "Searching Germany (3 of 31)".
+  stage           String?
   totalJobs       Int      @default(0)
   processedJobs   Int      @default(0)
   jobIds          String[]
@@ -425,6 +479,65 @@ model SavedSearch {
   autoFetchDetails Boolean  @default(true)
   autoAnalyze      Boolean  @default(true)
 
+  thorough         Boolean  @default(false)
   createdAt DateTime  @default(now())
   lastRunAt DateTime?
+}
+
+// Tracks daily OpenRouter :free-model request counts locally. OpenRouter's
+// own key-info endpoint reports credit usage, not a request count — free
+// models cost $0, so that usage is never reflected there. One row per UTC
+// day; the navbar indicator reads/increments this to show how close the
+// account is to the free-tier daily cap (50 or 1000 requests/day,
+// depending on whether credits have been purchased).
+model OpenRouterUsage {
+  id           String   @id @default(cuid())
+  date         String   @unique // "YYYY-MM-DD", UTC
+  requestCount Int      @default(0)
+  updatedAt    DateTime @updatedAt
+}
+
+// A manually-registered job listing source — typically a company's own
+// careers page — that gets scraped for individual job postings via AI
+// extraction (unlike LinkedIn/Indeed, an arbitrary company page has no
+// predictable DOM structure to target with CSS selectors).
+model JobSource {
+  id                String    @id @default(cuid())
+  name              String
+  url               String    @unique
+  searchUrlTemplate String?
+  lastFetchedAt     DateTime?
+  lastJobCount      Int       @default(0)
+  lastError         String?
+
+  jobs Job[]
+
+  createdAt DateTime @default(now())
+}
+
+// Tracks any background process (job search, listing extraction, an LLM
+// call, etc.) with a live, expandable step-by-step log — shown in the
+// bottom-left process widget while running, and kept afterward as
+// history so past runs remain inspectable after the fact.
+model ProcessLog {
+  id          String    @id @default(cuid())
+  type        String // "job-search" | "job-source-extraction" | "cv-generation" | etc
+  label       String // human-readable title shown in the widget
+  status      String    @default("running") // "running" | "completed" | "failed"
+  steps       Json      @default("[]") // array of {label, status, detail?, timestamp}
+  errorMessage String?
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  @@index([status])
+}
+
+// Persisted history of toast notifications shown to the user — the
+// notification bell reads from here so history survives a page reload,
+// not just an in-memory store that resets on refresh.
+model Notification {
+  id        String   @id @default(cuid())
+  type      String // "success" | "error" | "info" | "warning" | "message"
+  message   String
+  createdAt DateTime @default(now())
 }
