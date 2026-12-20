@@ -91,7 +91,7 @@ Built with Next.js, PostgreSQL, and your choice of AI provider (OpenRouter, or a
 
 ## Getting started (Docker — recommended)
 
-This is the primary supported path: it bundles PostgreSQL and (optionally) Ollama alongside the app, with no manual database or LaTeX toolchain setup required.
+The default Docker setup starts Job Finder and PostgreSQL. It includes the LaTeX toolchain for generating PDFs.
 
 ```bash
 cp .env.example .env
@@ -102,14 +102,16 @@ docker compose up
 
 The app will be available at **http://localhost:3000**. To use another port, set `APP_PORT` in `.env`. On first start, the database schema is applied automatically.
 
-If you're using **Ollama** instead of OpenRouter, it runs as its own container (`ollama` service) — no separate install needed. It only starts when you ask for it; set `COMPOSE_PROFILES=ollama` in `.env` to start it every time:
+To run **Ollama** in Docker, add the optional Compose file. Leave `OLLAMA_BASE_URL` empty in `.env` to use the container's service address.
 
 ```bash
-docker compose --profile ollama up -d
-docker compose exec ollama ollama pull llama3.1
+docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.ollama.yml exec ollama ollama pull llama3.1
 ```
 
 Then select Ollama as your provider in Settings. Each request asks for a context that fits its text, up to `OLLAMA_MAX_CONTEXT` tokens (32768 by default); lower it if the model runs out of graphics memory.
+
+To switch an existing deployment to the default setup, select OpenRouter or Local AI Lab in Settings, then run `docker compose -f docker-compose.yml up -d --remove-orphans`. Docker removes the old Ollama container and keeps its model volume.
 
 ### On your phone
 
@@ -138,7 +140,7 @@ Local AI Lab runs on the host and serves llama.cpp models over an OpenAI-compati
 
 ### GPU acceleration for Ollama
 
-The `deploy.resources` GPU block under the `ollama` service in `docker-compose.yml` is enabled by default. If you don't have an NVIDIA GPU, comment it out, otherwise the `ollama` container won't start. Requires the NVIDIA Container Toolkit on Linux, or (on Windows) Docker Desktop with the WSL2 backend and an up-to-date NVIDIA driver — no extra toolkit install needed on Windows, Docker Desktop handles GPU passthrough itself. Without a GPU, Ollama still works, just on CPU.
+The optional `docker-compose.ollama.yml` requests an NVIDIA GPU. GPU access requires the NVIDIA Container Toolkit on Linux or Docker Desktop with the WSL2 backend and an up-to-date NVIDIA driver on Windows. Remove the Ollama service's `deploy` block for CPU-only mode.
 
 ### Mock data for testing/demos
 
@@ -182,7 +184,7 @@ All AI/integration configuration can be set either as environment variables (`.e
 | `DATABASE_URL`                   | PostgreSQL connection string                                                                               | Yes                                                            |
 | `OPENROUTER_API_KEY`             | API key from [openrouter.ai](https://openrouter.ai)                                                        | If using OpenRouter                                            |
 | `OPENROUTER_MODEL`               | Model ID; the free-model list in Settings is fetched live so this doesn't need to be kept in sync manually | No                                                             |
-| `OLLAMA_BASE_URL`                | Where to reach Ollama — set automatically by `docker-compose.yml` when using the bundled service           | If using Ollama                                                |
+| `OLLAMA_BASE_URL`                | Ollama server URL. The optional Compose file defaults to `http://ollama:11434`.                           | If overriding the default                                      |
 | `OLLAMA_MODEL`                   | Model name (must be pulled first)                                                                          | If using Ollama                                                |
 | `OLLAMA_MAX_CONTEXT`             | Most tokens of context to ask Ollama for (default 32768)                                                   | No                                                             |
 | `LOCAL_AI_BASE_URL`              | Where to reach Local AI Lab or another OpenAI-compatible server (default: port 3500 on this computer)      | No                                                             |
@@ -201,7 +203,7 @@ All AI/integration configuration can be set either as environment variables (`.e
 
 JobFinder is a single-user app. Keep in mind:
 
-- **Ports are bound to `127.0.0.1`** in `docker-compose.yml` (app, Postgres, Ollama), so nothing is reachable from your network by default. If you remove `127.0.0.1:` from the app's port to use it from another device, **set `APP_PASSWORD`** — without it, anyone who can reach the port can read and delete everything.
+- **Ports are bound to `127.0.0.1`** for the app, PostgreSQL, and optional Ollama service. If you remove `127.0.0.1:` from the app's port to use it from another device, **set `APP_PASSWORD`** — without it, anyone who can reach the port can read and delete everything.
 - **To reach it from your phone, use Tailscale** (see [On your phone](#on-your-phone)) instead of opening the port: the port stays local, the connection is encrypted, and only your own devices get in. Without logging in, only the login page, the app's icons and its install files can be loaded.
 - **Cross-site requests are rejected**: state-changing API calls must come from the app's own origin.
 - **Stored tokens are write-only**: the GitHub token and the Kaggle and Adzuna keys you save in Settings are never sent back to the browser or included in backups. Set `SECRETS_KEY` to also encrypt them in the database (existing plain-text values are encrypted automatically on the next start).
@@ -277,7 +279,8 @@ src/
 prisma/
   schema.prisma           Full data model
   seed.ts                  Mock data for testing/demos (see above)
-docker-compose.yml         app + db + ollama services
+docker-compose.yml         app + db services
+docker-compose.ollama.yml  Adds Ollama (optional)
 docker-compose.mock.yml    Adds mock-data seeding on top of the above (optional, additive)
 Dockerfile                  Multi-stage build, includes the LaTeX toolchain
 ```
