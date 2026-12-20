@@ -1,5 +1,6 @@
 "use client"
 
+import { PageContainer } from "@/components/layout/PageContainer"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2 } from "lucide-react"
@@ -95,7 +96,7 @@ export default function SavePage() {
   }, [save])
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
+    <PageContainer title="Save Button" className="max-w-2xl">
       {view.step === "loading" && <Working text="Opening…" />}
       {view.step === "saving" && <Working text="Reading the ad and saving it…" />}
       {view.step === "install" && <Install buttonKey={buttonKey} />}
@@ -190,7 +191,7 @@ export default function SavePage() {
           </CardContent>
         </Card>
       )}
-    </div>
+    </PageContainer>
   )
 }
 

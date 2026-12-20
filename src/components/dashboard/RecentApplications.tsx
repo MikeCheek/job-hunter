@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { StatusBadge } from "@/components/applications/StatusBadge"
 import { Button } from "@/components/ui/button"
-import { getStatusColor, formatDateShort } from "@/lib/utils"
+import { formatDateShort } from "@/lib/utils"
 import { sharedFetch } from "@/lib/shared-fetch"
 
 interface RecentApplication {
@@ -51,7 +51,7 @@ export function RecentApplications() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recent Applications</CardTitle>
+        <h2 className="text-lg font-semibold tracking-tight">Recent applications</h2>
       </CardHeader>
       <CardContent>
         {loading ? (
@@ -61,29 +61,30 @@ export function RecentApplications() {
             ))}
           </div>
         ) : applications.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No applications yet.</p>
+          <div className="rounded-lg border border-dashed p-4">
+            <p className="font-medium">No applications yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Open a job listing and create an application to start tracking it.</p>
+            <Button className="mt-3" variant="outline" render={<Link href="/jobs" />} nativeButton={false}>
+              Browse jobs <ArrowRight />
+            </Button>
+          </div>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y">
             {applications.map((app) => (
               <Link
                 key={app.id}
                 href={`/applications/${app.id}`}
-                className="flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50"
+                className="flex items-center justify-between gap-3 px-1 py-3 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
+                  <p className="wrap-break-word text-sm font-medium">
                     {app.job.title}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {app.job.company} · {formatDateShort(app.createdAt)}
                   </p>
                 </div>
-                <Badge
-                  className={getStatusColor(app.status)}
-                  render={<span />}
-                >
-                  {app.status.replace(/_/g, " ")}
-                </Badge>
+                <StatusBadge status={app.status} className="h-auto min-h-5 max-w-[45%] whitespace-normal text-right" />
               </Link>
             ))}
           </div>

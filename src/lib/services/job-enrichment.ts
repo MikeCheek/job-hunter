@@ -10,6 +10,7 @@ import { buildJobExtractionPrompt } from "@/lib/ai/prompts/job-extraction"
 import { extractJsonFromAiResponse } from "@/lib/ai/json-extraction"
 import { tryLocalExtraction } from "@/lib/services/job-local-extraction"
 import axios from "axios"
+import { normalizeSalary } from "@/lib/salary"
 import { fetchJobPage, isClosed, RateLimitedError, readJobPage } from "@/lib/services/job-page"
 import { seniorityLabel } from "@/lib/services/job-search/normalize"
 
@@ -33,6 +34,15 @@ export function isDescriptionThin(description: string | null | undefined): boole
 // There's nothing to judge a job on.
 export function hasNoDescription(description: string | null | undefined): boolean {
   return !description?.trim() || description.trim() === "No description available"
+}
+
+export type AdEvidence = "full" | "beginning" | "raw" | "none"
+
+export function adEvidence(job: { description: string; textState: string | null }): AdEvidence {
+  if (hasNoDescription(job.description)) return "none"
+  if (job.textState === "snippet") return "beginning"
+  if (job.textState === "raw") return "raw"
+  return isDescriptionThin(job.description) ? "none" : "full"
 }
 
 export const isTextUnfinished = (job: { textState: string | null }): boolean =>
@@ -61,6 +71,7 @@ export interface EnrichmentResult extends Partial<AdText> {
   seniorityLevel?: string
   remote?: boolean
   closed?: boolean // the ad is gone, or takes no more applications
+  checkedAt?: Date // Only set when the ad was identified or confirmed closed.
   enriched: boolean // false if nothing new was found
   problem?: string // why the page couldn't be read
   rateLimited?: boolean // the site wants fewer requests: no point in asking for the next page now
@@ -93,10 +104,15 @@ export async function readAd(sourceUrl: string | null | undefined, logPrefix: st
   if (!sourceUrl) return { enriched: false }
   try {
     const html = await fetchJobPage(sourceUrl)
-    return { ...readAdHtml(html, sourceUrl, logPrefix), closed: isClosed(html) }
+    if (isClosed(html)) return { enriched: false, closed: true, checkedAt: new Date(), problem: "This listing is closed." }
+    const result = readAdHtml(html, sourceUrl, logPrefix)
+    if (result.enriched && result.textState !== "raw" && !isDescriptionThin(result.description)) {
+      return { ...result, closed: false, checkedAt: new Date() }
+    }
+    return { ...result, problem: "The source did not return a readable job ad." }
   } catch (err) {
     const status = axios.isAxiosError(err) ? err.response?.status : undefined
-    if (status === 404 || status === 410) return { enriched: false, closed: true, problem: "The ad is no longer online." }
+    if (status === 404 || status === 410) return { enriched: false, closed: true, checkedAt: new Date(), problem: "The ad is no longer online." }
     const problem = err instanceof Error ? err.message : "The page couldn't be read"
     console.warn(`${logPrefix} Could not fetch job page:`, problem)
     return { enriched: false, problem, rateLimited: err instanceof RateLimitedError }
@@ -121,7 +137,43 @@ export function enrichmentUpdate(result: EnrichmentResult) {
     seniorityLevel: result.seniorityLevel,
     remote: result.remote,
     closed: result.closed,
+    lastCheckedAt: result.checkedAt,
   }
+}
+
+// A failed reread or page shell must not replace a usable ad or a snippet.
+export async function saveAdReading(job: Job, result: EnrichmentResult): Promise<Job> {
+  const currentEvidence = adEvidence(job)
+  const nextEvidence = result.enriched && result.description
+    ? adEvidence({ description: result.description, textState: result.textState ?? null })
+    : "none"
+  const replaceText = (nextEvidence === "full" && currentEvidence !== "full") ||
+    (nextEvidence === "raw" && currentEvidence === "none")
+  if (!replaceText && !result.checkedAt) return job
+
+  const update = enrichmentUpdate(result)
+  const salary = normalizeSalary({ min: job.salaryMin, max: job.salaryMax, currency: job.currency, period: job.salaryPeriod })
+  const shouldRefreshSalary = !salary?.currency || salary.period !== job.salaryPeriod
+  const data = replaceText ? update : {
+    closed: result.closed,
+    lastCheckedAt: result.checkedAt,
+    remote: result.remote,
+    ...(shouldRefreshSalary && {
+      salaryMin: update.salaryMin,
+      salaryMax: update.salaryMax,
+      currency: update.currency,
+      salaryPeriod: update.salaryPeriod,
+    }),
+  }
+  await db.job.updateMany({
+    where: {
+      id: job.id,
+      sourceUrl: job.sourceUrl,
+      updatedAt: job.updatedAt,
+    },
+    data,
+  })
+  return await db.job.findUnique({ where: { id: job.id } }) ?? job
 }
 
 type UnfinishedJob = Pick<

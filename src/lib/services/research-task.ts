@@ -1,16 +1,16 @@
 import { db } from "@/lib/db"
 import { getAiService } from "@/lib/ai"
 import { JobSearchService, type JobSearchResult } from "@/lib/services/job-search"
-import { countryCode, countryName } from "@/lib/locations"
+import { countryCode, countryName, listedCountryCodes } from "@/lib/locations"
 import { mentionsKeywords, searchTargets, type SearchTarget } from "@/lib/search-targets"
 import { adzunaCovers } from "@/lib/services/job-search/adzuna"
 import { notify } from "@/lib/services/notify"
 import type { Prisma } from "@prisma/client"
 import type { FullProfile } from "@/types"
-import { enrichmentUpdate, hasNoDescription, isDescriptionThin, readAd, scoreJob } from "@/lib/services/job-enrichment"
+import { adEvidence, hasNoDescription, isDescriptionThin, readAd, saveAdReading, scoreJob } from "@/lib/services/job-enrichment"
 import { adzunaKeys } from "@/lib/services/settings"
 import { indeedDomainOf } from "@/lib/services/job-search/indeed-url"
-import { dedupePostings, legacyPostingId, postingId } from "@/lib/services/job-search/job-id"
+import { dedupeExactPostings, legacyPostingId, postingId } from "@/lib/services/job-search/job-id"
 import { extractJobListings } from "@/lib/services/job-listings-fetch"
 import { buildSearchUrlFromTemplate } from "@/lib/services/job-source-template"
 import { startProcess, startStep, completeStep, failStep, addDynamicStep, completeProcess, failProcess } from "@/lib/process-tracker"
@@ -121,6 +121,7 @@ export interface SearchCoverage {
   status: "ok" | "failed" | "not covered" | "skipped"
   found: number
   problem?: string
+  note?: string
 }
 
 const PAUSE_MS = 2_000
@@ -132,8 +133,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Boards add jobs from other countries when they have few in the one asked for.
 export function inTargetCountry(location: string, target: Pick<SearchTarget, "country">): boolean {
-  const country = countryCode(location)
-  return !target.country || !country || country === target.country
+  const countries = listedCountryCodes(location)
+  return !target.country || countries.length === 0 || countries.includes(target.country)
 }
 
 // Beats on a timer for as long as the task's code is running, whatever it is
@@ -166,6 +167,7 @@ async function saveResult(result: JobSearchResult, country: string | null): Prom
     if (saved && postingId(result.source, { ...saved, url: saved.sourceUrl }) === result.id) existing = saved
   }
 
+  country = countryCode(result.location) ?? country
   const data = {
     externalId: result.id,
     title: result.title,
@@ -223,7 +225,7 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
   try {
     const searchService = new JobSearchService()
     const allResults: JobSearchResult[] = []
-    const existingCustomIds = new Set<string>()
+    const cachedJobs = new Map<string, string>()
     const sourceErrors: Record<string, string> = {}
     const home = (await db.profile.findFirst({ select: { location: true } }))?.location
 
@@ -243,7 +245,7 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
     const stopped = new Set<string>()
     let elsewhere = 0
     let searched = 0
-    const noteCoverage = (target: SearchTarget, source: string, entry: Pick<SearchCoverage, "status" | "found" | "problem">) => {
+    const noteCoverage = (target: SearchTarget, source: string, entry: Pick<SearchCoverage, "status" | "found" | "problem" | "note">) => {
       const key = `${target.label}|${source}`
       const before = coverage.get(key)
       coverage.set(key, {
@@ -356,14 +358,21 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
               })
               const extracted = await extractJobListings(searchUrl, aiService)
               allResults.push(...extracted.results)
+              noteCoverage(targets[0], `custom:${jobSource.name}`, { status: "ok", found: extracted.results.length })
             } catch (err) {
               const message = err instanceof Error ? err.message : String(err)
+              noteCoverage(targets[0], `custom:${jobSource.name}`, { status: "failed", found: 0, problem: message })
               sourceErrors[`custom:${jobSource.name}`] = `${jobSource.name} couldn't be searched: ${message}`
               console.warn(`[research-task:${taskId}] Templated search failed for source "${jobSource.name}":`, message)
             }
           }
         } else if (templatedSources.length > 0) {
           sourceErrors.custom = `My Job Sources couldn't be searched: ${aiUnavailable}`
+          for (const jobSource of templatedSources) {
+            noteCoverage(targets[0], `custom:${jobSource.name}`, {
+              status: "skipped", found: 0, problem: aiUnavailable ?? "No AI provider configured",
+            })
+          }
         }
 
         // Sources WITHOUT a template fall back to filtering whatever was
@@ -382,24 +391,11 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
           },
           take: 50,
         })
-        for (const job of matches) {
-          // Already saved — no need to re-upsert it (and a job without an
-          // externalId would otherwise be duplicated by the upsert below).
-          if (!job.externalId) {
-            existingCustomIds.add(job.id)
-            continue
-          }
-          allResults.push({
-            id: job.externalId || job.id,
-            title: job.title,
-            company: job.company,
-            location: job.location || "",
-            description: job.description,
-            url: job.sourceUrl || "",
-            source: "custom",
-            postedAt: job.postedDate?.toISOString(),
-          })
-        }
+        for (const job of matches) cachedJobs.set(job.id, job.title)
+        noteCoverage({ label: "Previously saved listings", location: "", country: null, remoteOnly: false, fromRegion: false }, "custom", {
+          status: "ok", found: matches.length, note: "Matched saved listings without refreshing their source pages.",
+        })
+        await heartbeat(taskId, { coverage: [...coverage.values()] as unknown as Prisma.InputJsonValue })
       }
     }
     await completeStep(processId, "Search job boards")
@@ -409,15 +405,14 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
     // "no sales experience needed").
     const excluded = (settings?.excludeKeywords ?? []).map((k) => k.toLowerCase()).filter(Boolean)
     let excludedCount = 0
+    const keepTitle = (title: string) => {
+      if (!excluded.some((word) => title.toLowerCase().includes(word))) return true
+      excludedCount++
+      return false
+    }
     allResults.sort((a, b) => (rankOfResult.get(a.id) ?? 0) - (rankOfResult.get(b.id) ?? 0))
-    const unique = dedupePostings(allResults).filter((job) => {
-      const title = job.title.toLowerCase()
-      if (excluded.some((word) => title.includes(word))) {
-        excludedCount++
-        return false
-      }
-      return true
-    })
+    const unique = dedupeExactPostings(allResults).filter((job) => keepTitle(job.title))
+    const existingCustomIds = new Set([...cachedJobs].filter(([, title]) => keepTitle(title)).map(([id]) => id))
     if (elsewhere > 0) {
       await addDynamicStep(processId, "Checked the countries", "done", `Left out ${elsewhere} result${elsewhere === 1 ? "" : "s"} from other countries`)
     }
@@ -470,7 +465,8 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
         })
       : null
 
-    const analyzeLimit = params.thorough ? Infinity : 8
+    const shortlistLimit = 8
+    const analyzeLimit = params.thorough ? Infinity : shortlistLimit
     const BATCH_SIZE = 3 // small batches — see analyzeBatch's own reasoning on why not larger
 
     // Phase 1 — read every ad that isn't complete, without AI. Translating them
@@ -494,8 +490,9 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
         const job = await db.job.findUnique({ where: { id: jobId } })
         if (!job) continue
 
-        if (rateLimited && isDescriptionThin(job.description)) unread++
-        else if (isDescriptionThin(job.description)) {
+        const needsText = job.textState !== "snippet" && isDescriptionThin(job.description)
+        if (rateLimited && needsText) unread++
+        else if (needsText) {
           fetched = true
           await heartbeat(taskId, { stage: `Reading the ads (${processed + 1} of ${savedJobIds.length})` })
           let result = await readAd(job.sourceUrl, `[research-task:${taskId}:${jobId}]`)
@@ -506,14 +503,8 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
             if (await isCancelled(taskId)) break
             result = await readAd(job.sourceUrl, `[research-task:${taskId}:${jobId}]`)
           }
-          if (result.enriched) {
-            await db.job.update({
-              where: { id: jobId },
-              data: enrichmentUpdate(result),
-            })
-          } else if (result.closed) {
-            await db.job.update({ where: { id: jobId }, data: { closed: true } })
-          } else if (result.problem) {
+          await saveAdReading(job, result)
+          if (result.problem && !result.closed) {
             unread++
             readProblem = result.problem
             rateLimited = Boolean(result.rateLimited)
@@ -538,7 +529,7 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
     }
 
     const unreadProblem = unread > 0
-      ? `${unread} job${unread === 1 ? "" : "s"} couldn't be read in full, so ${unread === 1 ? "it has" : "they have"} no score: ${readProblem} Press Analyze on a job to try again.`
+      ? `${unread} job${unread === 1 ? "" : "s"} could not be read in full during this search. ${readProblem} Use Check listing on a result to try again.`
       : ""
 
     // Phase 2 — rank by cheap local relevance and analyze only the top N.
@@ -561,18 +552,47 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
       }
       await startStep(processId, "Analyze top matches")
 
-      // Jobs that already have an analysis (from an earlier search) aren't
-      // re-analyzed automatically — that would just spend quota again.
-      const allJobs = await db.job.findMany({ where: { id: { in: savedJobIds }, analysis: { is: null } } })
-      const ranked = allJobs
+      const allJobs = await db.job.findMany({
+        where: { id: { in: savedJobIds }, closed: false },
+        include: { analysis: { select: { scoreEvidence: true } } },
+      })
+      const candidates = allJobs
         .filter((job) => !hasNoDescription(job.description))
-        .filter((job) => !job.closed)
         .map((job) => ({ job, relevance: estimateLocalRelevance(job, profile), mentioned: mentionsKeywords(job, params.keywords) }))
         .filter((r) => params.thorough || r.relevance >= MIN_LOCAL_RELEVANCE)
-        // What the boards added to fill the page comes last.
         .sort((a, b) => Number(b.mentioned) - Number(a.mentioned) || b.relevance - a.relevance)
-        .slice(0, analyzeLimit)
         .map((r) => r.job)
+
+      // Verify a bounded shortlist of partial ads before scoring them. Sources
+      // that decline a request keep their snippet and its evidence label.
+      const canVerify = params.autoFetchDetails && !rateLimited
+      const shortlist = canVerify
+        ? candidates.filter((job) => job.textState === "snippet" && job.sourceUrl &&
+            (!job.lastCheckedAt || Date.now() - job.lastCheckedAt.getTime() > 24 * 60 * 60 * 1000)).slice(0, shortlistLimit)
+        : []
+      const verified = new Map<string, (typeof candidates)[number]>()
+      for (const [index, job] of shortlist.entries()) {
+        if (await isCancelled(taskId)) {
+          await heartbeat(taskId, { status: "cancelled" })
+          await failProcess(processId, "Cancelled by user")
+          return newJobIds
+        }
+        await heartbeat(taskId, { stage: `Checking original ads (${index + 1} of ${shortlist.length})` })
+        const result = await readAd(job.sourceUrl, `[research-task:${taskId}:${job.id}:verify]`)
+        try {
+          verified.set(job.id, { ...job, ...await saveAdReading(job, result) })
+        } catch (error) {
+          console.warn(`[research-task:${taskId}:${job.id}] Could not save the listing check:`, error)
+        }
+        if (result.rateLimited) break
+        if (index + 1 < shortlist.length) await wait(1500)
+      }
+
+      const ranked = candidates
+        .map((job) => verified.get(job.id) ?? job)
+        .filter((job) => !job.closed && (!job.analysis ||
+          (adEvidence(job) === "full" && job.analysis.scoreEvidence !== "full" && verified.has(job.id))))
+        .slice(0, analyzeLimit)
 
       console.log(`[research-task:${taskId}] Auto-analyzing top ${ranked.length} of ${allJobs.length} jobs by local relevance, in batches of ${BATCH_SIZE}`)
 
@@ -599,8 +619,8 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
             if (text) await db.job.update({ where: { id: batch[0].id }, data: text })
             await db.jobAnalysis.upsert({
               where: { jobId: batch[0].id },
-              create: { jobId: batch[0].id, ...analysis },
-              update: { ...analysis },
+              create: { jobId: batch[0].id, ...analysis, scoreEvidence: "raw" },
+              update: { ...analysis, scoreEvidence: "raw" },
             })
             analyzed++
             await heartbeat(taskId)
@@ -615,8 +635,8 @@ export async function runResearchTask(taskId: string, params: ResearchTaskParams
             }
             await db.jobAnalysis.upsert({
               where: { jobId: job.id },
-              create: { jobId: job.id, ...analysis },
-              update: { ...analysis },
+              create: { jobId: job.id, ...analysis, scoreEvidence: adEvidence(job) },
+              update: { ...analysis, scoreEvidence: adEvidence(job) },
             })
             analyzed++
           }

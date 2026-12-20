@@ -1,7 +1,7 @@
 "use client"
 
-import { Briefcase, Send, MessageSquare, Award, CheckCircle2, TrendingUp } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Briefcase, Send, MessageSquare, Award, CheckCircle2, TrendingUp, ChevronDown } from "lucide-react"
+import { Card, CardContent } from "@/components/ui/card"
 
 import type { Application, Job } from "@prisma/client"
 
@@ -34,21 +34,30 @@ export function StatsOverview({ applications }: StatsOverviewProps) {
       a.status === "INTERVIEW_COMPLETED" ||
       a.status === "TECHNICAL_ASSESSMENT"
   ).length
-  const offerCount = applications.filter(
-    (a) =>
-      a.status === "OFFER_RECEIVED" ||
-      a.status === "NEGOTIATING" ||
-      a.status === "ACCEPTED"
-  ).length
-  const acceptanceRate =
-    total > 0
-      ? Math.round(
-          ((offerCount + applications.filter((a) => a.status === "ACCEPTED").length) /
-            (total || 1)) *
-            100
-        )
-      : 0
+  const acceptanceRate = total > 0
+    ? Math.round((applications.filter((a) => a.status === "ACCEPTED").length / total) * 100)
+    : 0
 
+  const metrics = [
+    { label: "Total applications", value: total },
+    { label: "This week", value: thisWeek },
+    { label: "In interviews", value: interviewCount },
+    { label: "Acceptance rate", value: `${acceptanceRate}%` },
+  ]
+
+  return (
+    <dl aria-label="Application overview" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {metrics.map((metric) => (
+        <Card key={metric.label} className="grid gap-1 px-3 sm:px-4">
+          <dt className="row-start-2 text-sm text-muted-foreground">{metric.label}</dt>
+          <dd className="row-start-1 text-2xl font-semibold tabular-nums">{metric.value}</dd>
+        </Card>
+      ))}
+    </dl>
+  )
+}
+
+export function ApplicationPipeline({ applications }: StatsOverviewProps) {
   const statusCounts = PIPELINE_STATUSES.map((s) => ({
     ...s,
     count: applications.filter((a) => a.status === s.status).length,
@@ -57,58 +66,30 @@ export function StatsOverview({ applications }: StatsOverviewProps) {
   const maxCount = Math.max(...statusCounts.map((s) => s.count), 1)
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card>
-          <CardContent className="flex flex-col gap-1 pt-4">
-            <p className="text-xs text-muted-foreground">Total Applications</p>
-            <p className="text-2xl font-semibold">{total}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex flex-col gap-1 pt-4">
-            <p className="text-xs text-muted-foreground">This Week</p>
-            <p className="text-2xl font-semibold">{thisWeek}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex flex-col gap-1 pt-4">
-            <p className="text-xs text-muted-foreground">In Interviews</p>
-            <p className="text-2xl font-semibold">{interviewCount}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex flex-col gap-1 pt-4">
-            <p className="text-xs text-muted-foreground">Acceptance Rate</p>
-            <p className="text-2xl font-semibold">{acceptanceRate}%</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Pipeline</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-2">
-            {statusCounts.map((s) => (
-              <div key={s.status} className="flex items-center gap-3">
-                <div className="flex items-center gap-2 w-32 shrink-0">
-                  <s.icon className="size-3.5 text-muted-foreground" />
-                  <span className="text-xs text-muted-foreground truncate">{s.label}</span>
-                </div>
-                <div className="flex-1 h-4 rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${(s.count / maxCount) * 100}%` }}
-                  />
-                </div>
-                <span className="text-xs font-medium w-6 text-right">{s.count}</span>
+    <details className="group/pipeline rounded-xl border bg-card">
+      <summary className="flex min-h-12 list-none items-center justify-between gap-2 rounded-xl px-4 font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        Pipeline breakdown
+        <ChevronDown className="size-4 text-muted-foreground group-open/pipeline:rotate-180" />
+      </summary>
+      <CardContent className="border-t py-4">
+        <div className="flex flex-col gap-2">
+          {statusCounts.map((s) => (
+            <div key={s.status} className="flex items-center gap-3">
+              <div className="flex items-center gap-2 w-32 shrink-0">
+                <s.icon className="size-3.5 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground truncate">{s.label}</span>
               </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+              <div className="flex-1 h-4 rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{ width: `${(s.count / maxCount) * 100}%` }}
+                />
+              </div>
+              <span className="text-xs font-medium w-6 text-right">{s.count}</span>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </details>
   )
 }

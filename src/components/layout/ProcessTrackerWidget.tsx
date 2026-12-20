@@ -43,7 +43,7 @@ function ProcessCard({ process, expanded, onToggle }: { process: ProcessLog; exp
   const doneCount = process.steps.filter((s) => s.status === "done").length
   const currentStep = process.steps.find((s) => s.status === "running")
   return (
-    <div className="w-80 rounded-lg border bg-background shadow-lg overflow-hidden">
+    <div className="w-[min(20rem,calc(100vw-2rem))] rounded-lg border bg-background shadow-lg overflow-hidden">
       <button
         type="button"
         onClick={onToggle}
@@ -139,10 +139,10 @@ export function ProcessTrackerWidget() {
   if (active.length === 0 && recent.length === 0) return null
 
   return (
-    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 z-40 flex lg:bottom-4 lg:z-50 flex-col-reverse gap-2">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40 flex items-end lg:bottom-4 flex-col-reverse gap-2">
       {active.length === 0 ? (
         historyOpen ? (
-          <div className="w-80 rounded-lg border bg-background shadow-lg overflow-hidden">
+          <div className="w-[min(20rem,calc(100vw-2rem))] rounded-lg border bg-background shadow-lg overflow-hidden">
             <div className="flex items-center justify-between px-3 py-2.5 border-b">
               <span className="text-sm font-medium">Recent activity</span>
               <button type="button" onClick={() => setHistoryOpen(false)} className="text-muted-foreground hover:text-foreground">

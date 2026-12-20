@@ -92,12 +92,18 @@ const REMOTE =
 
 // True only for jobs that can be done remotely: not for hybrid ones, not for
 // "no remote work", and not for "remote servers" or "remote sensing".
-export function detectRemote(text: string, title = "", location = ""): boolean {
+export function remoteEvidence(text: string, title = "", location = ""): boolean | undefined {
   const all = `${title}\n${location}\n${text}`
   if (NOT_REMOTE.some((re) => re.test(all))) return false
   if (FULLY_REMOTE.test(all)) return true
-  if (PARTLY_REMOTE.test(all)) return false
-  return /^\s*remote\b|\bremote\s*$/i.test(location) || /\bremote\b/i.test(title) || REMOTE.test(text)
+  if (PARTLY_REMOTE.test(all) || /\b(?:on-site only|onsite only|in-office only)\b/i.test(all)) return false
+  if (/^\s*remote\b|\bremote\s*$/i.test(location) ||
+    /\(remote\)|(?:^|[-|,])\s*remote(?:\s*[-|,]|\s*$)/i.test(title) || REMOTE.test(text)) return true
+  return undefined
+}
+
+export function detectRemote(text: string, title = "", location = ""): boolean {
+  return remoteEvidence(text, title, location) === true
 }
 
 // LinkedIn lists the level and the type beside the description, as labels.
@@ -128,7 +134,7 @@ export function tryLocalExtraction(html: string, sourceUrl: string, fallbackBody
   const salary = posting?.salary ?? parseSalary(searchText)
   const jobType = criteria.jobType ?? posting?.jobType ?? detectJobType(searchText, title)
   const seniorityLevel = criteria.seniority ?? detectSeniority(searchText, title)
-  const remote = posting?.remote ?? detectRemote(searchText, title, location)
+  const remote = posting?.remote ?? remoteEvidence(searchText, title, location)
   const looksEnglish = looksLikeEnglish(description || fallbackBodyText)
 
   const hasGoodDescription = description.length >= MIN_GOOD_DESCRIPTION_LENGTH

@@ -1,8 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
   ExternalLink,
   RefreshCw,
@@ -42,70 +44,43 @@ type ApplicationWithRelations = Application & {
   coverLetterVersion?: CoverLetterVersion | null
 }
 
+export type ApplicationSortKey = "title" | "company" | "status" | "score" | "date"
+export type ApplicationSort = { key: ApplicationSortKey; direction: "asc" | "desc" }
+
 interface ApplicationTableProps {
+  sort: ApplicationSort
+  onSort: (key: ApplicationSortKey) => void
   applications: ApplicationWithRelations[]
   onStatusChange?: (id: string, status: string) => void
   onDelete?: (id: string) => void
 }
 
-type SortKey = "title" | "company" | "status" | "score" | "date"
-
-export function ApplicationTable({ applications, onStatusChange, onDelete }: ApplicationTableProps) {
+export function ApplicationTable({ applications, sort, onSort, onStatusChange, onDelete }: ApplicationTableProps) {
   const router = useRouter()
-  const [sortKey, setSortKey] = useState<SortKey>("date")
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc")
-
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"))
-    } else {
-      setSortKey(key)
-      setSortDir("desc")
-    }
-  }
-
-  const sorted = [...applications].sort((a, b) => {
-    let cmp = 0
-    switch (sortKey) {
-      case "title":
-        cmp = a.job.title.localeCompare(b.job.title)
-        break
-      case "company":
-        cmp = a.job.company.localeCompare(b.job.company)
-        break
-      case "status":
-        cmp = a.status.localeCompare(b.status)
-        break
-      case "score":
-        cmp = (a.job.analysis?.matchScore ?? 0) - (b.job.analysis?.matchScore ?? 0)
-        break
-      case "date":
-        // The column shows the applied date; fall back to creation date.
-        cmp = new Date(a.appliedDate ?? a.createdAt).getTime() - new Date(b.appliedDate ?? b.createdAt).getTime()
-        break
-    }
-    return sortDir === "asc" ? cmp : -cmp
-  })
 
   // A plain render helper, not a component: defining a component inside
   // render gives it a new identity every render (remount on each update).
-  function sortHeader(field: SortKey, children: React.ReactNode) {
+  function sortHeader(field: ApplicationSortKey, children: React.ReactNode) {
+    const active = sort.key === field
+    const direction = sort.direction === "asc" ? "ascending" : "descending"
+    const SortIcon = active ? (sort.direction === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown
+
     return (
-      <TableHead>
+      <TableHead aria-sort={active ? direction : undefined}>
         <button
           type="button"
-          onClick={() => toggleSort(field)}
+          onClick={() => onSort(field)}
           className="flex items-center gap-1 hover:text-foreground"
         >
           {children}
-          <ArrowUpDown className="size-3" />
+          <SortIcon className="size-3" />
         </button>
       </TableHead>
     )
   }
 
   return (
-    <div className="rounded-lg border">
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
@@ -119,14 +94,14 @@ export function ApplicationTable({ applications, onStatusChange, onDelete }: App
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sorted.length === 0 ? (
+          {applications.length === 0 ? (
             <TableRow>
               <TableCell className="h-24 text-center text-muted-foreground" colSpan={7}>
                 No applications found.
               </TableCell>
             </TableRow>
           ) : (
-            sorted.map((app) => {
+            applications.map((app) => {
               const score = app.job.analysis?.matchScore
               return (
                 <TableRow
@@ -136,7 +111,7 @@ export function ApplicationTable({ applications, onStatusChange, onDelete }: App
                 >
                   <TableCell>
                     <div className="flex flex-col">
-                      <span className="font-medium">{app.job.title}</span>
+                      <Link href={`/applications/${app.id}`} prefetch={false} onClick={(event) => event.stopPropagation()} className="max-w-64 whitespace-normal wrap-break-word font-medium hover:underline">{app.job.title}</Link>
                       {app.job.sourceUrl && (
                         <a
                           href={app.job.sourceUrl}
@@ -177,11 +152,10 @@ export function ApplicationTable({ applications, onStatusChange, onDelete }: App
                       )}
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell onClick={(event) => event.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger
-                        render={<Button variant="ghost" size="icon-sm" />}
-                        onClick={(e) => e.stopPropagation()}
+                        render={<Button variant="ghost" size="icon-sm" aria-label="Application actions" />}
                       >
                         <MoreHorizontal className="size-4" />
                       </DropdownMenuTrigger>

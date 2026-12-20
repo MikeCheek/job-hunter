@@ -1,5 +1,6 @@
 "use client"
 
+import { PageContainer } from "@/components/layout/PageContainer"
 import * as React from "react"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -59,19 +60,16 @@ export default function CompaniesPage() {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground">
-            Track companies and monitor their job openings
-          </p>
-        </div>
+    <PageContainer
+      title="Companies"
+      description="Track companies and monitor their job openings."
+      actions={
         <Button onClick={() => setFormOpen(true)}>
           <Plus className="mr-1.5 size-4" />
           Add Company
         </Button>
-      </div>
-
+      }
+    >
       {loading ? (
         <div className="flex items-center justify-center p-12">
           <div className="text-sm text-muted-foreground">Loading...</div>
@@ -88,6 +86,6 @@ export default function CompaniesPage() {
         onOpenChange={setFormOpen}
         onSuccess={fetchCompanies}
       />
-    </div>
+    </PageContainer>
   )
 }

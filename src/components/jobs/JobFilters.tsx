@@ -1,5 +1,6 @@
 "use client"
 
+import { useId } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -22,10 +23,12 @@ export interface FilterState {
 }
 
 const JOB_TYPES = ["full-time", "part-time", "contract", "internship"]
-const DATE_OPTIONS = ["today", "week", "month", "all"]
+const DATE_OPTIONS = { all: "All time", today: "Today", week: "This week", month: "This month" }
 const SOURCE_OPTIONS = ["linkedin", "adzuna", "indeed", "manual", "custom"]
 
 export function JobFilters({ filters, onChange }: JobFiltersProps) {
+  const id = useId()
+
   function update<K extends keyof FilterState>(key: K, value: FilterState[K]) {
     onChange({ ...filters, [key]: value })
   }
@@ -67,12 +70,13 @@ export function JobFilters({ filters, onChange }: JobFiltersProps) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label>Job Type</Label>
-        <Select value={filters.jobType} onValueChange={(v) => v && update("jobType", v)}>
-          <SelectTrigger className="w-full">
+        <Label htmlFor={`${id}-type`}>Job Type</Label>
+        <Select value={filters.jobType} onValueChange={(v) => update("jobType", v ?? "")}>
+          <SelectTrigger id={`${id}-type`} className="w-full">
             <SelectValue placeholder="Any type" />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="">Any type</SelectItem>
             {JOB_TYPES.map((type) => (
               <SelectItem key={type} value={type}>
                 {type.charAt(0).toUpperCase() + type.slice(1)}
@@ -83,38 +87,32 @@ export function JobFilters({ filters, onChange }: JobFiltersProps) {
       </div>
 
       <div className="flex items-center justify-between">
-        <Label>Remote Only</Label>
+        <Label htmlFor={`${id}-remote`}>Remote Only</Label>
         <Switch
+          id={`${id}-remote`}
           checked={filters.remote}
           onCheckedChange={(checked) => update("remote", checked)}
         />
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label>Date Posted</Label>
-        <Select value={filters.datePosted} onValueChange={(v) => v && update("datePosted", v)}>
-          <SelectTrigger className="w-full">
+        <Label htmlFor={`${id}-date`}>Date Posted</Label>
+        <Select items={DATE_OPTIONS} value={filters.datePosted} onValueChange={(v) => v && update("datePosted", v)}>
+          <SelectTrigger id={`${id}-date`} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {DATE_OPTIONS.map((opt) => (
-              <SelectItem key={opt} value={opt}>
-                {opt === "all"
-                  ? "All time"
-                  : opt === "today"
-                    ? "Today"
-                    : opt === "week"
-                      ? "This week"
-                      : "This month"}
-              </SelectItem>
+            {Object.entries(DATE_OPTIONS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>{label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label>Min Match Score: {filters.minScore}%</Label>
+        <Label htmlFor={`${id}-score`}>Min Match Score: {filters.minScore}%</Label>
         <input
+          id={`${id}-score`}
           type="range"
           min={0}
           max={100}
@@ -127,21 +125,23 @@ export function JobFilters({ filters, onChange }: JobFiltersProps) {
 
       <Separator />
 
-      <div className="flex flex-col gap-2">
-        <Label>Source</Label>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Source</legend>
         <div className="flex flex-wrap gap-2">
           {SOURCE_OPTIONS.map((source) => (
             <Badge
               key={source}
+              render={<button type="button" />}
+              aria-pressed={filters.sources.includes(source)}
               variant={filters.sources.includes(source) ? "default" : "outline"}
-              className="cursor-pointer select-none"
+              className="h-7 px-2.5 hover:border-primary pointer-coarse:h-10"
               onClick={() => toggleSource(source)}
             >
               {source === "custom" ? "Company Sources" : source.charAt(0).toUpperCase() + source.slice(1)}
             </Badge>
           ))}
         </div>
-      </div>
+      </fieldset>
     </div>
   )
 }

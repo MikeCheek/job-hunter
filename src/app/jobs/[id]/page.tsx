@@ -15,6 +15,7 @@ export default function JobDetailPage() {
   const [job, setJob] = useState<JobWithAnalysis | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isTracking, setIsTracking] = useState(false)
   const [textProgress, setTextProgress] = useState<{ working: boolean; problem?: string }>({ working: false })
   const textStarted = useRef(false)
 
@@ -85,6 +86,7 @@ export default function JobDetailPage() {
   }
 
   async function handleApply(id: string) {
+    setIsTracking(true)
     try {
       const res = await fetch("/api/applications", {
         method: "POST",
@@ -94,6 +96,7 @@ export default function JobDetailPage() {
       const data = await res.json().catch(() => ({}))
       if (res.ok) {
         toast.success("Application saved")
+        if (data.id) router.push(`/applications/${data.id}`)
       } else if (res.status === 409 && data.existingId) {
         toast.info("You already have an application for this job — opening it")
         router.push(`/applications/${data.existingId}`)
@@ -102,6 +105,8 @@ export default function JobDetailPage() {
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save application")
+    } finally {
+      setIsTracking(false)
     }
   }
 
@@ -130,7 +135,7 @@ export default function JobDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-4 sm:p-6">
+    <div className="mx-auto w-full max-w-[90rem] px-4 py-6 sm:px-7 lg:px-9 lg:py-8">
       <JobDetail
         job={job}
         onAnalyze={handleAnalyze}
@@ -138,6 +143,7 @@ export default function JobDetailPage() {
         textProgress={textProgress}
         onFinishText={finishText}
         onApply={handleApply}
+        isTracking={isTracking}
         onSaveCv={handleSaveCv}
         onGenerateCoverLetter={handleGenerateCoverLetter}
       />

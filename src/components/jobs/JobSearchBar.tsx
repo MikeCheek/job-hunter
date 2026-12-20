@@ -1,10 +1,12 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Search, Loader2, Sparkles, SlidersHorizontal, Send, Bookmark, BookmarkCheck, Play, Trash2, X } from "lucide-react"
+import { Search, Loader2, Sparkles, SlidersHorizontal, ChevronDown, Bookmark, BookmarkCheck, Play, Settings2, X } from "lucide-react"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { allPlaces, PlacesInput } from "./PlacesInput"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
@@ -122,7 +124,7 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
     // Comma-separated: "react developer, frontend engineer" runs one search
     // per keyword (same for locations).
     const keywordList = keywords.split(",").map((k) => k.trim()).filter(Boolean)
-    if (keywordList.length === 0) return
+    if (isLoading || isParsing || keywordList.length === 0) return
     const params: SearchParams = {
       keywords: keywordList,
       locations: allPlaces(places, placeDraft),
@@ -137,7 +139,7 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
 
   async function handlePromptSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!prompt.trim()) return
+    if (isLoading || isParsing || !prompt.trim()) return
     const locationList = allPlaces(places, placeDraft)
     if (locationList.length === 0) {
       toast.error("Add at least one location before searching")
@@ -209,38 +211,19 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-md border p-0.5 w-fit">
-          <Button
-            type="button"
-            variant={mode === "prompt" ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setMode("prompt")}
-          >
-            <Sparkles className="size-3.5" />
-            Describe what you want
-          </Button>
-          <Button
-            type="button"
-            variant={mode === "manual" ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setMode("manual")}
-          >
-            <SlidersHorizontal className="size-3.5" />
-            Manual
-          </Button>
-        </div>
-
+    <Card className="border-t-2 border-t-primary/70">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold tracking-tight">Find jobs</h2>
         {savedSearches.length > 0 && (
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             <Select
+              disabled={isLoading || isParsing}
               onValueChange={(v: string | null) => {
                 if (v) onRunSaved(v)
               }}
             >
-              <SelectTrigger size="sm" className="w-auto">
-                <SelectValue placeholder="Run a saved search..." />
+              <SelectTrigger aria-label="Run a saved search" className="min-w-0 max-w-52">
+                <SelectValue placeholder="Run a saved search" />
               </SelectTrigger>
               <SelectContent>
                 {savedSearches.map((s) => (
@@ -253,172 +236,162 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
-              title="Manage saved searches"
+              size="icon"
+              aria-label="Manage saved searches"
               onClick={() => setManageSavedOpen(true)}
             >
-              <Trash2 className="size-3.5" />
+              <Settings2 className="size-4" />
             </Button>
           </div>
         )}
-      </div>
+      </CardHeader>
 
-      {mode === "prompt" ? (
-        <form onSubmit={handlePromptSubmit} className="flex flex-col gap-3">
-          <div className="flex items-end gap-2 rounded-3xl border bg-background px-4 py-3 shadow-sm focus-within:ring-2 focus-within:ring-ring">
-            <Sparkles className="size-4 text-muted-foreground mb-1.5 shrink-0" />
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault()
-                  handlePromptSubmit(e)
-                }
-              }}
-              placeholder="Describe the job you're looking for — e.g. &quot;Senior backend engineer roles, Python or Go, remote-friendly, open to fintech or healthtech&quot;"
-              rows={1}
-              className="flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-h-32"
-              style={{ minHeight: "1.5rem" }}
-            />
+      <CardContent>
+        <form onSubmit={mode === "prompt" ? handlePromptSubmit : handleManualSubmit} className="space-y-4">
+          <div role="group" aria-label="Search mode" className="inline-flex max-w-full gap-1 rounded-lg bg-background p-1 ring-1 ring-border">
             <Button
-              type="submit"
-              size="icon"
-              className="rounded-full shrink-0"
-              disabled={isLoading || isParsing || !prompt.trim() || allPlaces(places, placeDraft).length === 0}
+              type="button"
+              variant={mode === "prompt" ? "secondary" : "ghost"}
+              aria-pressed={mode === "prompt"}
+              onClick={() => setMode("prompt")}
             >
-              {isLoading || isParsing ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Send className="size-4" />
+              <Sparkles /> AI search
+            </Button>
+            <Button
+              type="button"
+              variant={mode === "manual" ? "secondary" : "ghost"}
+              aria-pressed={mode === "manual"}
+              onClick={() => setMode("manual")}
+            >
+              <Search /> Manual
+            </Button>
+          </div>
+
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            {mode === "prompt" ? (
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="job-search-prompt">What role are you looking for?</Label>
+                <Textarea
+                  id="job-search-prompt"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      e.currentTarget.form?.requestSubmit()
+                    }
+                  }}
+                  placeholder="e.g. Senior backend engineer using Python or Go"
+                  rows={2}
+                  required
+                  className="min-h-20"
+                />
+              </div>
+            ) : (
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="job-search-keywords">Keywords</Label>
+                <Input
+                  id="job-search-keywords"
+                  placeholder="Job title, keywords, or company"
+                  value={keywords}
+                  onChange={(e) => setKeywords(e.target.value)}
+                  required
+                  className="h-10"
+                />
+              </div>
+            )}
+
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="job-search-places">Places <span className="font-normal text-muted-foreground">({mode === "prompt" ? "required" : "optional"})</span></Label>
+              <PlacesInput
+                id="job-search-places"
+                places={places}
+                draft={placeDraft}
+                onChange={(next, draft) => {
+                  setPlaces(next)
+                  setPlaceDraft(draft)
+                }}
+              />
+            </div>
+          </div>
+
+          <details className="group/search-options border-t">
+            <summary className="flex w-fit list-none items-center gap-2 rounded py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+              <SlidersHorizontal className="size-4" />
+              Search options
+              <ChevronDown className="size-4 group-open/search-options:rotate-180" />
+            </summary>
+            <div className="space-y-4 pb-2 pt-1">
+              {mode === "prompt" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="job-search-level">Seniority level</Label>
+                    <Select value={seniorityLevel} onValueChange={(v) => setSeniorityLevel(v || "")}>
+                      <SelectTrigger id="job-search-level" className="w-full"><SelectValue placeholder="Any level" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">Any level</SelectItem>
+                        {SENIORITY_LEVELS.map((level) => <SelectItem key={level} value={level}>{level}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="job-search-type">Job type</Label>
+                    <Select value={jobType} onValueChange={(v) => setJobType(v || "")}>
+                      <SelectTrigger id="job-search-type" className="w-full"><SelectValue placeholder="Any type" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">Any type</SelectItem>
+                        {JOB_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
               )}
-            </Button>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 px-1">
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Seniority level (optional)</Label>
-              <Select value={seniorityLevel} onValueChange={(v) => setSeniorityLevel(v || "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Any level" />
-                </SelectTrigger>
-                <SelectContent>
-                  {SENIORITY_LEVELS.map((level) => (
-                    <SelectItem key={level} value={level}>
-                      {level}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Job type (optional)</Label>
-              <Select value={jobType} onValueChange={(v) => setJobType(v || "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Any type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {JOB_TYPES.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {type}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm cursor-pointer px-1">
-            <input
-              type="checkbox"
-              checked={remote}
-              onChange={(e) => setRemote(e.target.checked)}
-              className="size-4"
-            />
-            Remote only
-          </label>
-        </form>
-      ) : (
-        <form onSubmit={handleManualSubmit} className="flex flex-col gap-3">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Input
-              placeholder="Job title, keywords, or company"
-              value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
-              className="flex-1"
-            />
-            <Button type="submit" disabled={isLoading || !keywords.trim()}>
-              {isLoading ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-              Search
-            </Button>
-          </div>
-        </form>
-      )}
 
-      <div className="space-y-1 px-1">
-        <Label className="text-xs text-muted-foreground">{mode === "prompt" ? "Where (required)" : "Where"}</Label>
-        <PlacesInput
-          places={places}
-          draft={placeDraft}
-          onChange={(next, draft) => {
-            setPlaces(next)
-            setPlaceDraft(draft)
-          }}
-        />
-      </div>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Job sources</legend>
+                <div className="flex flex-wrap gap-2">
+                  {SOURCES.map((source) => (
+                    <Badge
+                      key={source.id}
+                      render={<button type="button" />}
+                      variant={selectedSources.includes(source.id) ? "default" : "outline"}
+                      className="h-8 px-3 hover:border-primary pointer-coarse:h-10"
+                      aria-pressed={selectedSources.includes(source.id)}
+                      onClick={() => toggleSource(source.id)}
+                    >
+                      {source.label}
+                    </Badge>
+                  ))}
+                </div>
+              </fieldset>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex flex-wrap items-center gap-3">
+              <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground [&_label]:flex [&_label]:min-h-8 [&_label]:cursor-pointer [&_label]:items-center [&_label]:gap-2 [&_input]:size-4 [&_input]:accent-primary">
+                <legend className="mb-1 text-sm font-medium text-foreground">Preferences</legend>
+                {mode === "prompt" && (
+                  <label><input type="checkbox" checked={remote} onChange={(e) => setRemote(e.target.checked)} />Remote only</label>
+                )}
+                <label><input type="checkbox" checked={autoFetchDetails} onChange={(e) => setAutoFetchDetails(e.target.checked)} />Fetch full descriptions</label>
+                <label><input type="checkbox" checked={autoAnalyze} onChange={(e) => setAutoAnalyze(e.target.checked)} />Analyze match automatically</label>
+                <label title="Reads more results in each place and scores every job. With a local model and many places it can take hours.">
+                  <input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} />Thorough search (slow)
+                </label>
+              </fieldset>
+            </div>
+          </details>
+
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">Sources:</span>
-            {SOURCES.map((source) => (
-              <Badge
-                key={source.id}
-                variant={selectedSources.includes(source.id) ? "default" : "outline"}
-                className="cursor-pointer select-none pointer-coarse:h-9 pointer-coarse:px-3"
-                onClick={() => toggleSource(source.id)}
-              >
-                {source.label}
-              </Badge>
-            ))}
+            <Button type="submit" className="h-10 w-full sm:w-auto" disabled={isLoading || isParsing}>
+              {isLoading || isParsing ? <Loader2 className="animate-spin" /> : <Search />}
+              {isParsing ? "Reading search..." : isLoading ? "Search in progress" : "Search jobs"}
+            </Button>
+            {lastParams && (
+              <Button type="button" variant="ghost" onClick={() => setSaveDialogOpen(true)}>
+                <Bookmark /> Save this search
+              </Button>
+            )}
           </div>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer pointer-coarse:min-h-9 pointer-coarse:text-sm">
-            <input
-              type="checkbox"
-              checked={autoFetchDetails}
-              onChange={(e) => setAutoFetchDetails(e.target.checked)}
-              className="size-3.5"
-            />
-            Fetch full descriptions
-          </label>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer pointer-coarse:min-h-9 pointer-coarse:text-sm">
-            <input
-              type="checkbox"
-              checked={autoAnalyze}
-              onChange={(e) => setAutoAnalyze(e.target.checked)}
-              className="size-3.5"
-            />
-            Analyze match automatically
-          </label>
-          <label
-            className="flex items-center gap-1.5 text-xs cursor-pointer pointer-coarse:min-h-9 pointer-coarse:text-sm"
-            title="Reads more results in each place and scores every job instead of the best 8. With a local model and many places it can take hours."
-          >
-            <input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} className="size-3.5" />
-            Thorough (slow)
-          </label>
-        </div>
-
-        {lastParams && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 text-xs"
-            onClick={() => setSaveDialogOpen(true)}
-          >
-            <Bookmark className="size-3" /> Save this search
-          </Button>
-        )}
-      </div>
+        </form>
+      </CardContent>
 
       <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
         <DialogContent className="sm:max-w-sm">
@@ -426,6 +399,7 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
             <DialogTitle>Save Search</DialogTitle>
           </DialogHeader>
           <Input
+            aria-label="Search name"
             value={saveName}
             onChange={(e) => setSaveName(e.target.value)}
             placeholder="e.g. Remote backend roles"
@@ -463,6 +437,7 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
                   <Button
                     variant="ghost"
                     size="icon-sm"
+                    aria-label={`Delete saved search ${s.name}`}
                     onClick={() => handleDeleteSaved(s.id)}
                   >
                     <X className="size-3.5" />
@@ -478,6 +453,6 @@ export function JobSearchBar({ onSearch, onRunSaved, isLoading }: JobSearchBarPr
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Card>
   )
 }

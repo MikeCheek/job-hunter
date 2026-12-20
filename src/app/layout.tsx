@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0a",
+  themeColor: "#10161e",
   // Reaches the edges of the screen; the bars leave room for the notch.
   viewportFit: "cover",
 };
@@ -43,11 +43,12 @@ export default function RootLayout({
       <body className="min-h-full" suppressHydrationWarning>
         <TooltipProvider>
           <SidebarProvider>
-            <div className="flex h-full">
+            <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[110] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip to content</a>
+            <div className="flex min-h-dvh">
               <Sidebar />
               <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
                 <Header />
-                <main className="flex-1 overflow-y-auto pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-0">{children}</main>
+                <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 scroll-mt-20 pb-[calc(5rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-4">{children}</main>
               </div>
             </div>
             <BottomNav />

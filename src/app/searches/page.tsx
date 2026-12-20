@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Loader2 } from "lucide-react"
+import { PageContainer } from "@/components/layout/PageContainer"
+import { Button } from "@/components/ui/button"
+import { Loader2, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatRelativeTime } from "@/lib/utils"
@@ -32,17 +34,23 @@ export default function SearchesPage() {
   }, [])
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
-      <p className="text-sm text-muted-foreground">
-        What your last 20 searches found. Start a new one from <Link href="/jobs" className="underline">Jobs</Link>.
-      </p>
+    <PageContainer
+      title="Searches"
+      description="Review the results and status of your last 20 searches."
+      className="max-w-4xl"
+      actions={
+        <Button render={<Link href="/jobs" />} nativeButton={false}>
+          <Search /> New search
+        </Button>
+      }
+    >
       {searches === null && <Loader2 className="size-5 animate-spin text-muted-foreground" />}
       {searches?.length === 0 && <p className="text-muted-foreground">No searches yet.</p>}
       {searches?.map((search) => (
         <Link key={search.id} href={`/searches/${search.id}`} className="block">
           <Card className="transition-colors hover:bg-muted/40">
             <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
+              <div className="min-w-0 wrap-break-word">
                 <p className="font-medium">{search.keywords.join(", ")}</p>
                 <p className="text-sm text-muted-foreground">
                   {`${search.locations.join("; ") || "Anywhere"} · ${formatRelativeTime(new Date(search.createdAt))}`}
@@ -62,6 +70,6 @@ export default function SearchesPage() {
           </Card>
         </Link>
       ))}
-    </div>
+    </PageContainer>
   )
 }

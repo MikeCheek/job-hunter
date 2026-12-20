@@ -85,7 +85,7 @@ export function PipelineChart() {
             <BarChart data={data} layout="vertical" margin={{ left: 20 }}>
               <XAxis
                 type="number"
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={12}
                 tickLine={false}
                 allowDecimals={false}
@@ -93,17 +93,17 @@ export function PipelineChart() {
               <YAxis
                 type="category"
                 dataKey="label"
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={12}
                 tickLine={false}
                 width={130}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
-                  color: "hsl(var(--card-foreground))",
+                  color: "var(--card-foreground)",
                 }}
               />
               <Bar dataKey="count" radius={[0, 4, 4, 0]} name="Applications">

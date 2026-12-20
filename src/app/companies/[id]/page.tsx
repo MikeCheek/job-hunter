@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useRouter } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CompanyDetail } from "@/components/companies/CompanyDetail"
@@ -31,18 +31,15 @@ interface Company {
   jobs: Job[]
 }
 
-export default function CompanyDetailPage({
-  params,
-}: {
-  params: { id: string }
-}) {
+export default function CompanyDetailPage() {
+  const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const [company, setCompany] = React.useState<Company | null>(null)
   const [loading, setLoading] = React.useState(true)
 
   const fetchCompany = React.useCallback(async () => {
     try {
-      const res = await fetch(`/api/companies/${params.id}`)
+      const res = await fetch(`/api/companies/${id}`)
       if (!res.ok) {
         router.push("/companies")
         return
@@ -52,7 +49,7 @@ export default function CompanyDetailPage({
     } finally {
       setLoading(false)
     }
-  }, [params.id, router])
+  }, [id, router])
 
   React.useEffect(() => {
     fetchCompany()

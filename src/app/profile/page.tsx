@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
+import { PageContainer } from "@/components/layout/PageContainer"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { ProfileForm } from "@/components/profile/ProfileForm"
 import { SkillsManager } from "@/components/profile/SkillsManager"
@@ -141,12 +142,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
-      <div>
-        <p className="text-sm text-muted-foreground">
-          Manage your profile information, skills, and external integrations.
-        </p>
-      </div>
+    <PageContainer title="Profile" description="Manage the experience, skills, and projects used in job matching and documents.">
 
       <ImportCv onImport={handleImport} />
 
@@ -160,16 +156,16 @@ export default function ProfilePage() {
           refreshProfile()
         }}
       >
-        <div className="-mx-4 overflow-x-auto px-4 pb-1.5 sm:mx-0 sm:px-0">
-        <TabsList variant="line">
-          <TabsTrigger value="basic">Basic Info</TabsTrigger>
-          <TabsTrigger value="skills">Skills</TabsTrigger>
-          <TabsTrigger value="experience">Experience</TabsTrigger>
-          <TabsTrigger value="projects">Projects</TabsTrigger>
-          <TabsTrigger value="education">Education</TabsTrigger>
-          <TabsTrigger value="certifications">Certifications</TabsTrigger>
-          <TabsTrigger value="sync">External Sync</TabsTrigger>
-        </TabsList>
+        <div className="min-w-0 overflow-x-auto pb-2 scrollbar-thin">
+          <TabsList variant="line">
+            <TabsTrigger value="basic">Basic Info</TabsTrigger>
+            <TabsTrigger value="skills">Skills</TabsTrigger>
+            <TabsTrigger value="experience">Experience</TabsTrigger>
+            <TabsTrigger value="projects">Projects</TabsTrigger>
+            <TabsTrigger value="education">Education</TabsTrigger>
+            <TabsTrigger value="certifications">Certifications</TabsTrigger>
+            <TabsTrigger value="sync">External Sync</TabsTrigger>
+          </TabsList>
         </div>
 
         <TabsContent value="basic">
@@ -200,6 +196,6 @@ export default function ProfilePage() {
           <ExternalSyncPanel />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageContainer>
   )
 }

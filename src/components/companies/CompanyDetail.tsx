@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
+import { ListPagination, ListPageSize, useListPagination } from "@/components/shared/ListPagination"
 import { Label } from "@/components/ui/label"
 import {
   Table,
@@ -70,6 +71,8 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
   const [showDelete, setShowDelete] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [checkResult, setCheckResult] = React.useState<string | null>(null)
+
+  const pagination = useListPagination(company.jobs, company.id)
 
   React.useEffect(() => {
     // Deferred: running the loader/setters synchronously inside the effect
@@ -165,7 +168,7 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
           )}
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-2xl font-bold">{company.name}</h2>
+              <h1 className="min-w-0 wrap-break-word text-2xl font-semibold tracking-tight">{company.name}</h1>
               <Button
                 variant="ghost"
                 size="icon"
@@ -291,71 +294,77 @@ export function CompanyDetail({ company, onUpdate }: CompanyDetailProps) {
 
       {/* Jobs Table */}
       <div>
-        <h3 className="mb-3 text-lg font-medium">
-          Tracked Jobs ({company.jobs.length})
-        </h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="company-jobs" tabIndex={-1} className="scroll-mt-20 text-lg font-medium">
+            Tracked Jobs ({company.jobs.length})
+          </h2>
+          {company.jobs.length > 10 && <ListPageSize {...pagination} />}
+        </div>
         {company.jobs.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No jobs tracked yet. Check the career page to find jobs.
           </p>
         ) : (
-          <div className="rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Posted</TableHead>
-                  <TableHead className="w-[100px]">Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {company.jobs.map((job) => (
-                  <TableRow key={job.id}>
-                    <TableCell>
-                      {job.url ? (
-                        <a
-                          href={job.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium hover:underline inline-flex items-center gap-1"
-                        >
-                          {job.title}
-                          <ExternalLink className="size-3" />
-                        </a>
-                      ) : (
-                        <span className="font-medium">{job.title}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {job.location || "-"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {job.postedDate
-                        ? formatRelativeTime(new Date(job.postedDate))
-                        : "-"}
-                    </TableCell>
-                    <TableCell>
-                      {job.isNew ? (
-                        <button
-                          type="button"
-                          title="Mark as seen"
-                          onClick={() => handleMarkSeen(job.id)}
-                        >
-                          <Badge className="bg-green-500 text-white text-xs hover:bg-green-600">
-                            New
-                          </Badge>
-                        </button>
-                      ) : (
-                        <Badge variant="secondary" className="text-xs">
-                          Seen
-                        </Badge>
-                      )}
-                    </TableCell>
+          <div className="space-y-3">
+            <div className="rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Title</TableHead>
+                    <TableHead>Location</TableHead>
+                    <TableHead>Posted</TableHead>
+                    <TableHead className="w-[100px]">Status</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {pagination.entries.map((job) => (
+                    <TableRow key={job.id}>
+                      <TableCell>
+                        {job.url ? (
+                          <a
+                            href={job.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex max-w-64 items-center gap-1 whitespace-normal font-medium hover:underline"
+                          >
+                            {job.title}
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="block max-w-64 whitespace-normal wrap-break-word font-medium">{job.title}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {job.location || "-"}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {job.postedDate
+                          ? formatRelativeTime(new Date(job.postedDate))
+                          : "-"}
+                      </TableCell>
+                      <TableCell>
+                        {job.isNew ? (
+                          <button
+                            type="button"
+                            title="Mark as seen"
+                            onClick={() => handleMarkSeen(job.id)}
+                          >
+                            <Badge className="bg-green-500 text-white text-xs hover:bg-green-600">
+                              New
+                            </Badge>
+                          </button>
+                        ) : (
+                          <Badge variant="secondary" className="text-xs">
+                            Seen
+                          </Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <ListPagination label="Company jobs pagination" headingId="company-jobs" {...pagination} />
           </div>
         )}
       </div>

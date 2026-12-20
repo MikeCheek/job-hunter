@@ -14,6 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { PageContainer } from "@/components/layout/PageContainer"
 import { JobSearchBar, type SearchParams } from "@/components/jobs/JobSearchBar"
 import { JobFilters, type FilterState } from "@/components/jobs/JobFilters"
 import { JobList } from "@/components/jobs/JobList"
@@ -299,12 +300,20 @@ function JobsPageContent() {
   }
 
   const filteredJobs = jobSourceId ? jobs : applyFilters(jobs)
-  const hiddenCount = jobSourceId ? 0 : jobs.filter((j) => j.hidden && !filters.sources.includes("custom")).length
+  const hiddenCount = jobSourceId || filters.sources.includes("custom") ? 0 : jobs.filter((job) => job.hidden).length
+
+  const filterCount = [
+    Boolean(filters.jobType), filters.remote, filters.datePosted !== "all",
+    filters.minScore > 0, filters.sources.length > 0,
+  ].filter(Boolean).length
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6">
+    <PageContainer
+      title={sourceInfo?.name ?? "Jobs"}
+      description={sourceInfo ? "Listings from this job source." : "Search job boards and review your listings."}
+    >
       {sourceInfo && (
-        <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-4 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-4 py-2 text-sm">
           <span>
             Viewing all jobs from <strong>{sourceInfo.name}</strong> — including ones hidden from
             the main list.
@@ -334,47 +343,10 @@ function JobsPageContent() {
           </Button>
         </div>
       )}
-      {hiddenCount > 0 && (
-        <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-4 py-2 text-sm">
-          <span>
-            {`${hiddenCount} job${hiddenCount === 1 ? "" : "s"} hidden (from company sources you've added).`}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setFilters((prev) => ({ ...prev, sources: [...prev.sources, "custom"] }))}
-          >
-            <Eye className="size-3.5" />
-            Show hidden jobs
-          </Button>
-        </div>
-      )}
-      <div className="flex items-center justify-end">
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="outline" render={<Link href="/jobs/compare" />} nativeButton={false}>
-            <GitCompareArrows className="size-4" />
-            Compare Jobs
-          </Button>
-          <AddJobSourceDialog onAdded={() => fetchJobs(false)} />
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger render={<Button />}>
-              <Plus className="size-4" />
-              Add Manually
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Add Job Manually</DialogTitle>
-              </DialogHeader>
-              <ManualJobForm onSubmit={handleManualSubmit} />
-            </DialogContent>
-          </Dialog>
-        </div>
-      </div>
-
       <JobSearchBar onSearch={handleSearch} onRunSaved={handleRunSaved} isLoading={activeTask?.status === "running"} />
 
       {activeTask && (
-        <div className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2 text-sm" role="status">
           {activeTask.status === "running" ? (
             <Loader2 className="size-3.5 animate-spin shrink-0" />
           ) : null}
@@ -398,31 +370,68 @@ function JobsPageContent() {
         </div>
       )}
 
-      <div className="flex gap-6">
-        <aside className="hidden w-60 shrink-0 md:block">
-          <div className="sticky top-6">
-            <JobFilters filters={filters} onChange={setFilters} />
-          </div>
-        </aside>
-
-        <main className="flex-1 min-w-0">
-          <Sheet>
-            <SheetTrigger render={<Button variant="outline" className="mb-3 md:hidden" />}>
-              <SlidersHorizontal className="size-4" />
-              Filters
-            </SheetTrigger>
-            <SheetContent side="right" className="overflow-y-auto p-4 pt-[calc(1rem+env(safe-area-inset-top))]">
-              <SheetTitle className="sr-only">Filters</SheetTitle>
-              <div className="mt-8">
-                <JobFilters filters={filters} onChange={setFilters} />
-              </div>
-              <SheetClose render={<Button />}>{`Show ${filteredJobs.length} job${filteredJobs.length === 1 ? "" : "s"}`}</SheetClose>
-            </SheetContent>
-          </Sheet>
-          <JobList jobs={filteredJobs} isLoading={isLoading} />
-        </main>
+      <div role="group" aria-label="Manage job listings" className="flex flex-wrap gap-2">
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogTrigger render={<Button variant="outline" />}>
+            <Plus className="size-4" />
+            Add Manually
+          </DialogTrigger>
+          <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Add Job Manually</DialogTitle>
+            </DialogHeader>
+            <ManualJobForm onSubmit={handleManualSubmit} />
+          </DialogContent>
+        </Dialog>
+        <AddJobSourceDialog onAdded={() => fetchJobs(false)} />
+        <Button variant="ghost" render={<Link href="/jobs/compare" />} nativeButton={false}>
+          <GitCompareArrows className="size-4" />
+          Compare Jobs
+        </Button>
       </div>
-    </div>
+
+      {hiddenCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-4 py-2 text-sm">
+          <span>
+            {`${hiddenCount} job${hiddenCount === 1 ? "" : "s"} hidden (from company sources you've added).`}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setFilters((prev) => ({ ...prev, sources: [...prev.sources, "custom"] }))}
+          >
+            <Eye className="size-3.5" />
+            Show hidden jobs
+          </Button>
+        </div>
+      )}
+      <div className="flex items-start gap-5">
+        {!jobSourceId && (
+          <aside aria-label="Job filters" className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] w-52 shrink-0 overflow-y-auto rounded-xl border bg-card p-4 xl:block">
+            <JobFilters filters={filters} onChange={setFilters} />
+          </aside>
+        )}
+
+        <JobList
+          jobs={filteredJobs}
+          filterKey={JSON.stringify([jobSourceId, jobSourceId ? null : filters])}
+          isLoading={isLoading}
+          controls={!jobSourceId && (
+            <Sheet>
+              <SheetTrigger render={<Button variant="outline" className="h-9 xl:hidden" />}>
+                <SlidersHorizontal className="size-4" />
+                Filters{filterCount > 0 && ` (${filterCount})`}
+              </SheetTrigger>
+              <SheetContent side="right" className="w-[min(22rem,90vw)] overflow-y-auto p-4 pt-[calc(3.5rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] [&_[data-slot=sheet-close]]:top-[calc(0.75rem+env(safe-area-inset-top))]">
+                <SheetTitle className="sr-only">Job filters</SheetTitle>
+                <JobFilters filters={filters} onChange={setFilters} />
+                <SheetClose render={<Button className="mt-2" />}>{`Show ${filteredJobs.length} job${filteredJobs.length === 1 ? "" : "s"}`}</SheetClose>
+              </SheetContent>
+            </Sheet>
+          )}
+        />
+      </div>
+    </PageContainer>
   )
 }
 

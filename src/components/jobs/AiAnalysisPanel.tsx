@@ -8,7 +8,7 @@ import {
   DollarSign,
   Loader2,
 } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -64,21 +64,21 @@ export function AiAnalysisPanel({ analysis, jobId, onAnalyze, isAnalyzing }: AiA
   return (
     <Card>
       <CardHeader>
-        <CardTitle>AI Analysis</CardTitle>
+        <h2 className="text-lg font-semibold">Match analysis</h2>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <div className="flex items-center gap-6">
+        <div className="flex min-w-0 items-center gap-4">
           <div
             className={cn(
-              "flex size-20 items-center justify-center rounded-full text-xl font-bold",
+              "flex size-16 shrink-0 items-center justify-center rounded-full text-xl font-bold",
               getScoreBg(analysis.matchScore),
               getScoreColor(analysis.matchScore)
             )}
           >
             {Math.round(analysis.matchScore)}%
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Badge className={cn("w-fit", getRecommendationBadge(analysis.recommendation))}>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Badge className={cn("h-auto max-w-full whitespace-normal text-left", getRecommendationBadge(analysis.recommendation))}>
               {analysis.recommendation}
             </Badge>
             {analysis.salaryEstimate && (

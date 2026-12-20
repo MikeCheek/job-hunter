@@ -35,14 +35,22 @@ describe("reading a job page", () => {
   it("keeps the ad's own salary and original text", async () => {
     safeGet.mockResolvedValue({ data: page(`${ad} RAL di base non inferiore a 37.000 €, in linea con il CCNL.`) })
     const result = await readAd(url, "")
-    expect(result).toMatchObject({ textState: "original", originalLanguage: "Italian", salaryMin: 37000, salaryMax: undefined, currency: "EUR", salaryPeriod: "year" })
+    expect(result).toMatchObject({ closed: false, checkedAt: expect.any(Date), textState: "original", originalLanguage: "Italian", salaryMin: 37000, salaryMax: undefined, currency: "EUR", salaryPeriod: "year" })
     expect(result.description).toContain("Cerchiamo uno sviluppatore")
   })
 
   it("marks the text of an unknown page for cleaning up", async () => {
     safeGet.mockResolvedValue({ data: `<body><main>${"A developer job with lots of text. ".repeat(20)}</main></body>` })
-    expect(await readAd("https://example.com/job", "")).toMatchObject({ textState: "raw", enriched: true })
+    const result = await readAd("https://example.com/job", "")
+    expect(result).toMatchObject({ textState: "raw", enriched: true })
+    expect(result.checkedAt).toBeUndefined()
   })
+  it("records a closed listing even if the body of the ad cannot be read", async () => {
+    const gone = new AxiosError("gone", undefined, undefined, undefined, { status: 410 } as AxiosResponse)
+    safeGet.mockRejectedValue(gone)
+    expect(await readAd(url, "")).toMatchObject({ closed: true, enriched: false, checkedAt: expect.any(Date) })
+  })
+
 })
 
 describe("finishing a job's text", () => {

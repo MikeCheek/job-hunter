@@ -43,6 +43,47 @@ interface DedupableJob {
   company: string;
   location?: string;
   source: string;
+  url?: string | null;
+}
+
+// Keep query fields such as Indeed's job key. Only strip known tracking fields.
+export function canonicalPostingUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(utm_.+|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    return `${url.host}${url.pathname.replace(/\/+$/, "")}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+// A known aggregator may be supplied as the employer by a listing extractor.
+export function isAiJobsBoard(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    const host = new URL(value).hostname;
+    return host === "aijobs.ai" || host.endsWith(".aijobs.ai");
+  } catch {
+    return false;
+  }
+}
+
+// The report keeps possible reposts so readers can compare their sources.
+export function dedupeExactPostings<T extends DedupableJob>(jobs: T[]): T[] {
+  const ids = new Set<string>();
+  const urls = new Set<string>();
+  return jobs.filter((job) => {
+    const url = canonicalPostingUrl(job.url);
+    if (ids.has(job.id) || (url !== null && urls.has(url))) return false;
+    ids.add(job.id);
+    if (url !== null) urls.add(url);
+    return true;
+  });
 }
 
 // Drops repeats of a posting, and the same job listed on another board.

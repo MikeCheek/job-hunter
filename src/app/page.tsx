@@ -1,5 +1,6 @@
-"use client"
-
+import Link from "next/link"
+import { ArrowRight, Search } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { PageContainer } from "@/components/layout/PageContainer"
 import { StatsCards } from "@/components/dashboard/StatsCards"
 import { RecentApplications } from "@/components/dashboard/RecentApplications"
@@ -14,26 +15,35 @@ export default function DashboardPage() {
   return (
     <PageContainer
       title="Dashboard"
-      description="Welcome back! Here's an overview of your job search."
+      description="See where your applications stand and find your next role."
+      actions={
+        <>
+          <Button variant="outline" className="h-10" render={<Link href="/applications" />} nativeButton={false}>
+            Applications <ArrowRight />
+          </Button>
+          <Button className="h-10" render={<Link href="/jobs" />} nativeButton={false}>
+            <Search /> Find jobs
+          </Button>
+        </>
+      }
     >
       <StatsCards />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <section aria-label="Recent applications and top matches" className="grid items-start gap-4 xl:grid-cols-2">
         <RecentApplications />
         <TopJobMatches />
-      </div>
+      </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ActivityTimeline />
-        <SkillGapOverview />
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ApplicationRateChart />
-        <JobMatchChart />
-      </div>
-
-      <PipelineChart />
+      <section aria-labelledby="insights-heading" className="space-y-4">
+        <h2 id="insights-heading" className="text-xl font-semibold tracking-tight">Search insights</h2>
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          <ActivityTimeline />
+          <SkillGapOverview />
+          <ApplicationRateChart />
+          <JobMatchChart />
+          <div className="min-w-0 xl:col-span-2"><PipelineChart /></div>
+        </div>
+      </section>
     </PageContainer>
   )
 }

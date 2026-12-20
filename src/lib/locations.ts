@@ -5,7 +5,7 @@ export const isRemotePlace = (place: string): boolean => REMOTE.test(place.trim(
 let countries: Map<string, string> | null = null
 function codeOfCountry(name: string): string | null {
   if (!countries) {
-    countries = new Map([["usa", "us"], ["uk", "gb"], ["uae", "ae"]])
+    countries = new Map([["usa", "us"], ["uk", "gb"], ["uae", "ae"], ["polska", "pl"], ["deutschland", "de"], ["schweiz", "ch"], ["\u00f6sterreich", "at"]])
     const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     for (const locale of ["en", "it"]) {
       const names = new Intl.DisplayNames([locale], { type: "region", fallback: "none" })
@@ -58,6 +58,14 @@ function countryOf(place: string | null | undefined): string | null {
   if (isCountry(last)) return last
   // Two letters after a city: "Austin, TX" in the US, "Milano, MI" in Italy.
   return null
+}
+
+// Keep each explicitly listed country on postings with multiple locations.
+export function listedCountryCodes(location: string | null | undefined): string[] {
+  return [...new Set((location ?? "").split(/;|\s[&|/]\s/).flatMap((place) => {
+    const code = countryCode(place) ?? (place.trim() === "NL" ? "nl" : null)
+    return code ? [code] : []
+  }))]
 }
 
 // "Milan, Italy" → "it"

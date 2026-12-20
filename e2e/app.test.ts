@@ -251,7 +251,7 @@ it("on a phone, the menu closes after a choice and jobs can be filtered", async 
   const page = await browser.newPage()
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
   await page.goto(`${BASE}/jobs`, { waitUntil: "networkidle2" })
-  await clickButton(page, "Filters")
+  await page.locator('button[data-slot="sheet-trigger"]').click()
   await waitForText(page, "Date Posted")
   await page.evaluate(() => ([...document.querySelectorAll("button")].find((b) => /^Show \d+ jobs?$/.test(b.textContent ?? "")) as HTMLElement).click())
   await page.waitForFunction(() => !document.body.innerText.includes("Date Posted"))

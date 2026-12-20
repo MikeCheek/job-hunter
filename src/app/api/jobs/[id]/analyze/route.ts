@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { getAiService } from "@/lib/ai"
-import { enrichmentUpdate, hasNoDescription, isDescriptionThin, readAd, scoreJob } from "@/lib/services/job-enrichment"
+import { adEvidence, hasNoDescription, isDescriptionThin, readAd, saveAdReading, scoreJob } from "@/lib/services/job-enrichment"
 import { startProcess, startStep, completeStep, failStep, completeProcess, failProcess } from "@/lib/process-tracker"
 
 export async function POST(
@@ -17,7 +17,7 @@ export async function POST(
       return NextResponse.json({ error: "Job not found" }, { status: 404 })
     }
 
-    const needsEnrichment = isDescriptionThin(job.description) && Boolean(job.sourceUrl)
+    const needsEnrichment = (job.textState === "snippet" || isDescriptionThin(job.description)) && Boolean(job.sourceUrl)
     const plannedSteps = needsEnrichment
       ? ["Fetch job details", "LLM match analysis", "Save results"]
       : ["LLM match analysis", "Save results"]
@@ -42,8 +42,14 @@ export async function POST(
       await startStep(processId, "Fetch job details")
       const result = await readAd(job.sourceUrl, `[analyze:${id}]`)
       await completeStep(processId, "Fetch job details", result.enriched ? "Ad read" : "No new details found")
-      if (result.enriched) job = await db.job.update({ where: { id }, data: enrichmentUpdate(result) })
+      job = await saveAdReading(job, result)
       problem = result.problem
+    }
+
+    if (job.closed) {
+      const message = "This listing is closed."
+      await failProcess(processId, message)
+      return NextResponse.json({ error: message }, { status: 422 })
     }
 
     if (hasNoDescription(job.description)) {
@@ -54,6 +60,7 @@ export async function POST(
       return NextResponse.json({ error: message }, { status: 422 })
     }
     await startStep(processId, "LLM match analysis")
+    const scoreEvidence = adEvidence(job)
     let analysis
     try {
       const result = await scoreJob(job, profile, ai)
@@ -70,6 +77,7 @@ export async function POST(
     await startStep(processId, "Save results")
     const data = {
       matchScore: analysis.matchScore,
+      scoreEvidence,
       skillMatch: analysis.skillMatch,
       skillGap: analysis.skillGap,
       experienceMatch: analysis.experienceMatch,

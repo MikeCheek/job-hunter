@@ -1,19 +1,15 @@
 "use client"
 
+import { PageContainer } from "@/components/layout/PageContainer"
 import { Suspense } from "react"
 import { JobComparator } from "@/components/jobs/JobComparator"
 
 export default function CompareJobsPage() {
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6">
-      <div>
-        <p className="text-sm text-muted-foreground">
-          Select two job positions to compare them side by side
-        </p>
-      </div>
+    <PageContainer title="Compare Jobs" description="Choose two listings to compare them side by side.">
       <Suspense fallback={null}>
         <JobComparator />
       </Suspense>
-    </div>
+    </PageContainer>
   )
 }

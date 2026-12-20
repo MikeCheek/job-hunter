@@ -136,6 +136,8 @@ model Job {
   country           String?
   // The ad no longer takes applications, when it was last read.
   closed            Boolean   @default(false)
+  // When the source confirmed an open or closed ad. Null on unchecked listings.
+  lastCheckedAt     DateTime?
   // When a job board last listed it.
   lastSeenAt        DateTime?
   source            String
@@ -201,6 +203,8 @@ model JobAnalysis {
   job     Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   matchScore       Float
+  // The text available when the score was generated. Null on older scores.
+  scoreEvidence    String?
   skillMatch       String[]
   skillGap         String[]
   experienceMatch  Boolean?

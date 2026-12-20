@@ -72,12 +72,16 @@ const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\d][\p{L}\d+#.
 // Boards fill their answer with other jobs when they run out of matching ones.
 // True if the ad contains what makes the search specific ("python" in "python
 // developer"), or its words when all of them are general.
-export function mentionsKeywords(job: { title: string; description: string }, keywords: string[]): boolean {
-  const text = new Set(wordsOf(`${job.title} ${job.description}`))
+export function matchedKeywords(job: { title: string; description: string }, keywords: string[]): string[] {
   const title = new Set(wordsOf(job.title))
-  return keywords.some((keyword) => {
+  const text = new Set([...title, ...wordsOf(job.description)])
+  return keywords.filter((keyword) => {
     const words = wordsOf(keyword)
     const specific = words.filter((word) => !GENERIC.has(word))
     return specific.length > 0 ? specific.every((word) => text.has(word)) : words.some((word) => title.has(word))
   })
+}
+
+export function mentionsKeywords(job: { title: string; description: string }, keywords: string[]): boolean {
+  return matchedKeywords(job, keywords).length > 0
 }

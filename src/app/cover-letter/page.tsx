@@ -1,5 +1,6 @@
 "use client";
 
+import { PageContainer } from "@/components/layout/PageContainer"
 import { useState, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import CoverLetterBuilder from "@/components/cover-letter/CoverLetterBuilder";
@@ -14,13 +15,7 @@ export default function CoverLetterPage() {
   };
 
   return (
-    <div className="container mx-auto py-8 px-4 space-y-8">
-      <div>
-        <p className="text-muted-foreground">
-          Create and customize your cover letter with AI assistance
-        </p>
-      </div>
-
+    <PageContainer title="Cover Letter" description="Create a cover letter tailored to a role and manage saved versions.">
       <Suspense fallback={null}>
         <CoverLetterBuilder onSaved={handleSaved} />
       </Suspense>
@@ -38,6 +33,6 @@ export default function CoverLetterPage() {
           }
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

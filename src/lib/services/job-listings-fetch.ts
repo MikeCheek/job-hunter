@@ -1,4 +1,5 @@
 import { createHash } from "crypto"
+import { isAiJobsBoard } from "@/lib/services/job-search/job-id"
 import * as cheerio from "cheerio"
 import { AiService } from "@/lib/ai"
 import { jobListingsSchema, type JobListingsResult } from "@/lib/ai/schemas/job-listings"
@@ -201,12 +202,15 @@ export async function extractJobListings(sourceUrl: string, aiService: AiService
     throw lastError instanceof Error ? lastError : new Error("Failed to extract listings after retrying")
   }
 
+  const isAggregator = isAiJobsBoard(sourceUrl)
   const results: JobSearchResult[] = parsed.listings
     .filter((l) => l.title && l.url)
     .map((l) => ({
       id: `custom-${createHash("sha1").update(`${l.title}|${l.company}|${l.url}`).digest("hex").slice(0, 24)}`,
       title: l.title,
-      company: l.company || parsed.companyName || "",
+      company: isAggregator
+        ? (l.company && !/^AIJobs\.ai$/i.test(l.company.trim()) ? l.company : "Unknown company")
+        : l.company || parsed.companyName || "",
       location: l.location || "",
       description: "", // intentionally thin — full detail extraction happens later via the enrichment pipeline
       url: l.url,

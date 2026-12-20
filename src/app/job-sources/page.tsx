@@ -1,5 +1,6 @@
 "use client"
 
+import { PageContainer } from "@/components/layout/PageContainer"
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "@/lib/toast"
@@ -76,18 +77,16 @@ export default function JobSourcesPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Job Sources</h1>
-          <p className="text-sm text-muted-foreground">
-            Company career pages and other listing sources you&apos;ve added. Jobs found here are
-            hidden from the main Jobs list by default — select &quot;Company Sources&quot; there, or
-            search with it enabled, to see them alongside LinkedIn/Indeed results.
-          </p>
-        </div>
+    <PageContainer
+      title="Job Sources"
+      description="Manage the career pages and listing sites you use to find jobs."
+      actions={
         <AddJobSourceDialog onAdded={fetchSources} />
-      </div>
+      }
+    >
+      <p className="text-sm text-muted-foreground">
+        Listings from these sources are hidden in Jobs by default. Select Company Sources in the list filters to show them.
+      </p>
 
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
@@ -160,6 +159,6 @@ export default function JobSourcesPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageContainer>
   )
 }
